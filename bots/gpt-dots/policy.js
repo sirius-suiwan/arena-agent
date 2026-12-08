@@ -269,7 +269,9 @@ function predictEscapeStep(p,move,frame,walls,enemies,physics) {
 }
 
 function tacticalDodge(me,preferred,bullets,mapWalls,enemies,zone,physics,profile,beams,tick) {
-  const horizon=physics.ticks(32),stride=physics.ticks(6);
+  // Old shells can return well after they were fired. Look farther ahead,
+  // but replan the first short maneuver before committing to a long turn.
+  const horizon=physics.ticks(42),stride=physics.ticks(6),firstStride=physics.ticks(3);
   const walls=nearWalls(me,mapWalls,horizon*physics.f+R+4);
   const frames=candidateDefenseFrames(me,bullets,mapWalls,horizon,physics,profile);
   for(const tank of beams) {
@@ -296,11 +298,12 @@ function tacticalDodge(me,preferred,bullets,mapWalls,enemies,zone,physics,profil
   }
   if(!danger) return null;
   let beam=[start],target=direct;
-  for(let i=0;i<horizon;i+=stride) {
+  for(let i=0;i<horizon;) {
+    const span=i===0?firstStride:stride;
     const next=[];
     for(const p of beam) for(const move of MOVES) {
       let child=p,cost=p.cost;
-      for(let j=i;j<Math.min(i+stride,horizon);j++){
+      for(let j=i;j<Math.min(i+span,horizon);j++){
         child=predictEscapeStep(child,move,frames[j],walls,enemies,physics);
         cost+=child.hazard*0.06+Number(child.hit)*(140+(horizon-j)*3)+limit(child,j);
       }
@@ -316,6 +319,7 @@ function tacticalDodge(me,preferred,bullets,mapWalls,enemies,zone,physics,profil
       if(distinct.has(key)||distinct.size>=5) return false;
       distinct.add(key);return true;
     });
+    i+=span;
   }
   return beam[0]?.first??null;
 }

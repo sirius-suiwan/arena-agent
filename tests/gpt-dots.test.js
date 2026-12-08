@@ -231,3 +231,26 @@ test('GPT-dots leads a continuously crossing target without stopping its drive',
   }
   assert.ok(impacts.some(e=>e.type==='hit'&&e.ownerId==='A'&&e.tankId==='B'));
 });
+
+test('GPT-dots avoids its older ricocheting shell near a three-wall pocket',()=>{
+  const selected=gameForRate(60);
+  let state=selected.init({seed:8,players:['A','B'],config:{pickups:false}});
+  state.walls=[
+    {x1:64,y1:64,x2:128,y2:64},
+    {x1:64,y1:64,x2:64,y2:128},
+    {x1:64,y1:128,x2:128,y2:128},
+  ];
+  Object.assign(state.tanks[0],{x:93.9,y:90,angle:4.8});
+  Object.assign(state.tanks[1],{x:210,y:152,angle:1});
+  state.bullets=[{id:'rebound',owner:'A',kind:'shell',ownerArmed:true,ttl:100,x:128.3,y:109.5,vx:-1.2,vy:5.1}];
+  const decide=makePolicy();
+  let bounced=false;
+  for(let i=0;i<50;i++) {
+    const action=decide(selected.observe(state,'A'));
+    const next=selected.step(state,{A:action,B:selected.neutralAction()});
+    assert.equal(next.state.tanks[0].alive,true,`destroyed at decision ${i+1}`);
+    bounced ||= next.events.some(e=>e.type==='bounce'&&e.bulletId==='rebound');
+    state=next.state;
+  }
+  assert.equal(bounced,true);
+});
