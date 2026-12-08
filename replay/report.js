@@ -64,6 +64,7 @@ function matchDetails(manifest,readiness,state) {
   const info=pick(manifest,['matchId','game','rulesVersion','tickRate','seed','mode','realtime','timeoutMs','maxTicks']);
   const players=manifest.players.map(id=>({
     seat:id,name:text(manifest.playerNames?.[id]??id),
+    ...(manifest.playerColors?.[id]?{color:text(manifest.playerColors[id])}:{}),
     ...pick(manifest.botVersions?.[id],['id','kind','sha256','packageSha256','policy']),
     readiness:text(readiness?.[id]??null)
   }));

@@ -1,3 +1,5 @@
+import {isPlayerColor} from '../../../viewer/player-color.js';
+
 const boardPalette = Object.freeze({
   surround: '#fbf6ed', floor: '#faf3e7', perimeter: '#253544', interior: '#49535c', rim: '#1d2b38',
 });
@@ -19,13 +21,21 @@ const weapons = {
   missile: '追踪导弹', remote: '遥控导弹', shield: '护盾', shell: '炮弹', shrapnel: '破片',
 };
 
-function team(index, mode, id) {
+function shade(hex, target, amount) {
+  return '#'+[1,3,5].map(i=>Math.round(parseInt(hex.slice(i,i+2),16)*(1-amount)+target*amount)
+    .toString(16).padStart(2,'0')).join('');
+}
+
+function team(index, mode, id, color) {
+  if (isPlayerColor(color)) {
+    return {hull:color, turret:shade(color,255,0.35), track:shade(color,0,0.33), outline:shade(color,0,0.58)};
+  }
   const slot = typeof id === 'string' && /^[A-H]$/.test(id) ? id.charCodeAt(0) - 65 : index;
   return slot < 0 || (mode === 'human' && slot === 1) ? graphite : teams[slot % teams.length];
 }
 
 function teamForOwner(state, mode, id) {
-  return team(state.tanks.findIndex((tank) => tank.id === id), mode, id);
+  return team(state.tanks.findIndex((tank) => tank.id === id), mode, id, state.playerColors?.[id]);
 }
 
 function pointIsValid(item) {
@@ -69,8 +79,8 @@ function fitCanvas(canvas) {
   return { ctx: canvas.getContext('2d'), width, height, ratio };
 }
 
-export function tankSeatColor(index, mode, id) {
-  return team(index, mode, id).hull;
+export function tankSeatColor(index, mode, id, color) {
+  return team(index, mode, id, color).hull;
 }
 
 function roundedGlyph(ctx, x, y, w, h, radius, paint, outline, line = 1.15) {
@@ -375,7 +385,8 @@ function drawZone(ctx, state, scale, ratio, outsideAlpha) {
   ctx.restore();
 }
 
-export function drawTankFrame(canvas, state, { mode, teams = state.teams ?? {}, effects = [], lethalRings = [] } = {}) {
+export function drawTankFrame(canvas, state, { mode, teams = state.teams ?? {}, effects = [], lethalRings = [], playerColors } = {}) {
+  if (playerColors) state = {...state, playerColors};
   const { ctx, width, height, ratio } = fitCanvas(canvas);
   if (!ctx) return;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -442,7 +453,7 @@ export function drawTankFrame(canvas, state, { mode, teams = state.teams ?? {}, 
   }
   for (const [index, tank] of state.tanks.entries()) {
     if (!pointIsValid(tank) || tank.alive === false) continue;
-    const color = team(index, mode, tank.id);
+    const color = team(index, mode, tank.id, state.playerColors?.[tank.id]);
     const squad = teams[tank.id];
     if (drawPath(ctx, tank.aimGuide)) {
       ctx.save();
@@ -495,7 +506,7 @@ export function drawTankFrame(canvas, state, { mode, teams = state.teams ?? {}, 
     const owner = bullet.owner;
     const color = teamForOwner(state, mode, owner);
     const squad = teams[owner];
-    const outline = Object.hasOwn(squadColors, squad) ? squadColors[squad] : color.outline;
+    const outline = !state.playerColors?.[owner] && Object.hasOwn(squadColors, squad) ? squadColors[squad] : color.outline;
     if (bullet.kind === 'laser' && drawLaserTrail(ctx, bullet.path, color, outline)) continue;
     const speed = Math.hypot(bullet.vx, bullet.vy);
     ctx.beginPath();
@@ -535,7 +546,7 @@ export function drawTankFrame(canvas, state, { mode, teams = state.teams ?? {}, 
   ctx.restore();
 }
 
-export function drawScoreIcon(canvas, index, mode, id) {
+export function drawScoreIcon(canvas, index, mode, id, color) {
   const { ctx, width, height } = fitCanvas(canvas);
   if (!ctx) return;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -543,7 +554,7 @@ export function drawScoreIcon(canvas, index, mode, id) {
   const scale = Math.min(width, height) / 29;
   ctx.setTransform(scale, 0, 0, scale, width / 2, height / 2);
   ctx.rotate(-Math.PI / 2);
-  stageTankGlyph(ctx, team(index, mode, id));
+  stageTankGlyph(ctx, team(index, mode, id, color));
 }
 
 export function drawWeaponIcon(canvas, weapon) {

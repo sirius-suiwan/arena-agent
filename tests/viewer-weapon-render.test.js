@@ -63,3 +63,14 @@ test('an expired reflected laser leaves only a short non-active trail',()=>{
   assert.ok(draw([], [{event:lowRate,age:12}],25).some(([op,x])=>op==='lineTo'&&x===40));
   assert.ok(!draw([], [{event:lowRate,age:20}],25).some(([op,x])=>op==='lineTo'&&x===40));
 });
+
+test('custom seat tint is shared by the hull and its normal bullets without changing the recorded state',()=>{
+  const fills=[];
+  const ctx=new Proxy({}, {get:(target,key)=>key==='fill'?()=>fills.push(ctx.fillStyle):target[key]??(()=>{})});
+  const canvas={getContext:()=>ctx,getBoundingClientRect:()=>({width:800,height:600})};
+  const state={width:480,height:360,walls:[],tanks:[{id:'A',x:100,y:100,angle:0,alive:true}],
+    pickups:[],bullets:[{kind:'shell',owner:'A',x:120,y:125}],teams:{A:'1'}};
+  drawTankFrame(canvas,state,{playerColors:{A:'#336699'}});
+  assert.equal(fills.filter(color=>color==='#336699').length,3); // hull, barrel, bullet
+  assert.equal(state.playerColors,undefined);
+});

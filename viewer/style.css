@@ -421,3 +421,17 @@ button, .file-label, input:not([type=file],[type=range]), select { border-radius
 .score-equipment { grid-row: 2; }
 .score.player-result.is-destroyed .score-icon { filter: grayscale(1); opacity: .55; }
 .menu-content { padding-inline: clamp(16px, 5vw, 70px); }
+
+/* Match and historical rankings use the arena palette. */
+.kill-seat, .board.many-seats .kill-seat { grid-template-columns: 2ch 23px minmax(0, 1fr) auto auto; }
+.kill-rank { text-align: center; color: var(--muted, #555); font-variant-numeric: tabular-nums; }
+.seat-color { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.seat-color input { inline-size: 28px; block-size: 28px; padding: 2px; cursor: pointer; }
+.seat-color button { min-width: 0; padding: 4px; font-size: .75rem; }
+#leaderboard { width: min(620px, calc(100% - 28px)); max-height: 85vh; border: 1px solid var(--stroke); border-radius: 12px; background: var(--cream); color: inherit; }
+#leaderboard::backdrop { background: #25354485; }
+.ranking-scroll { overflow: auto; }
+#leaderboard table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+#leaderboard th, #leaderboard td { padding: 8px; border-bottom: 1px solid var(--stroke); text-align: start; }
+.ranking-bot { overflow-wrap: anywhere; }
+.ranking-color { display: inline-block; width: .75em; height: .75em; margin-inline-end: .4em; border-radius: 50%; border: 1px solid #253544; }

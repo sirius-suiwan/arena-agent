@@ -17,7 +17,7 @@ function accept(game,submission) {
   return {submitted:value ?? null,accepted,fallback};
 }
 
-export async function runMatch({game,seats,seed,mode='bots',config={},maxTicks=3600,timeoutMs=50,realtime=false,record,botVersions={},matchId,signal,playerNames={},humanControls,privilegedSeats=[],onSeatReady,beforeStart,diagnostics}) {
+export async function runMatch({game,seats,seed,mode='bots',config={},maxTicks=3600,timeoutMs=50,realtime=false,record,botVersions={},matchId,signal,playerNames={},humanControls,playerColors={},privilegedSeats=[],onSeatReady,beforeStart,diagnostics}) {
   const players = playerIds(seats);
   if (!Number.isSafeInteger(seed) || !Number.isSafeInteger(maxTicks) || maxTicks < 1 ||
       maxTicks > MAX_MATCH_TICKS || !Number.isFinite(timeoutMs) || timeoutMs < 1) throw new Error('invalid match limits');
@@ -28,7 +28,7 @@ export async function runMatch({game,seats,seed,mode='bots',config={},maxTicks=3
   const manifest = {
     format:MATCH_FORMAT, protocol:1, game:game.id, rulesVersion:game.version, tickRate:game.tickRate,
     mode, realtime, timeoutMs, seed, config, players, maxTicks, botVersions,
-    ...(matchId?{matchId}:{}), ...(humanControls?{humanControls}:{}),
+    ...(matchId?{matchId}:{}), ...(humanControls?{humanControls}:{}), ...(Object.keys(playerColors).length?{playerColors}:{}),
     ...(insight.length?{inputInsight:{seats:insight,timing:'concurrent',
       ...(capabilities?.length?{capabilities:[...capabilities]}:{})}}:{})
   };

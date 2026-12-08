@@ -6,6 +6,8 @@ import {normalizePlayerName} from '../../protocol/bot/player-name.js';
 import {runMatch} from '../../core/match.js';
 import {LocalBot} from '../../runners/local-process/index.js';
 import {LAIKA_INSIGHT_POLICY,withLaikaInsight} from '../../games/tank-trouble/bots/laika-insight.js';
+import {isPlayerColor} from '../../viewer/player-color.js';
+import {createMatchStandings} from './leaderboard.js';
 import {resolveTankRosterOptions} from './tank-options.js';
 
 export const seatIds = Object.freeze([...'ABCDEFGH']);
@@ -20,10 +22,15 @@ export function parseCustomSeats(roster,registry) {
   if (!recordObject(roster)) throw new Error('seats must be an object');
   const entries=Object.entries(roster);
   if (entries.length<2 || entries.length>seatIds.length) throw new Error('choose 2–8 seats');
-  const paths={}, humanControls={}, used=new Set();
+  const paths={}, humanControls={}, colors={}, used=new Set();
   for (const [id,entry] of entries) {
-    if (!seatIds.includes(id) || !recordObject(entry) || Object.keys(entry).length!==1) {
+    if (!seatIds.includes(id) || !recordObject(entry) || Object.keys(entry).some(key=>!['bot','control','color'].includes(key)) ||
+        Object.hasOwn(entry,'bot')===Object.hasOwn(entry,'control')) {
       throw new Error('seat must be A–H and select exactly one bot or control');
+    }
+    if (Object.hasOwn(entry,'color')) {
+      if (!isPlayerColor(entry.color)) throw new Error('color must be #RRGGBB for seat '+id);
+      colors[id]=entry.color.toLowerCase();
     }
     if (Object.hasOwn(entry,'bot')) {
       if (typeof entry.bot!=='string' || !registry.has(entry.bot)) throw new Error('unknown registered bot for seat '+id);
@@ -35,10 +42,10 @@ export function parseCustomSeats(roster,registry) {
       humanControls[id]=entry.control;
     }
   }
-  return {ids:seatIds.filter(id=>Object.hasOwn(roster,id)),paths,humanControls};
+  return {ids:seatIds.filter(id=>Object.hasOwn(roster,id)),paths,humanControls,colors};
 }
 
-export async function makeMatch({game,root,base,seed,config={},maxTicks,timeoutMs=50,mode='bots',realtime=false,paths={},registry=new Map(),human={},playerNames={},recorder,onRecord,roster}) {
+export async function makeMatch({game,root,base,seed,config={},maxTicks,timeoutMs=50,mode='bots',realtime=false,paths={},registry=new Map(),human={},playerNames={},recorder,onRecord,roster,leaderboard}) {
   const custom=mode==='custom'?parseCustomSeats(roster,registry):null;
   if (custom) paths=custom.paths;
   const ids=custom?.ids ?? playersForMode(mode,paths);
@@ -66,14 +73,18 @@ export async function makeMatch({game,root,base,seed,config={},maxTicks,timeoutM
     const insight=game.id==='tank-trouble' && choice==='laika' &&
       (registered?.id==='laika' || !registered&&paths[id]===undefined&&fallback==='laika') &&
       await realpath(path)===join(await realpath(root),'bots','laika','bot.js');
-    return {id,path,insight,command:ext === '.py' ? 'python3' : process.execPath,version:{
+    return {id,path,insight,registered,command:ext === '.py' ? 'python3' : process.execPath,version:{
       file:basename(path),sha256,...(registered?{id:registered.id,packageSha256:registered.packageSha256}:{}),
       ...(insight?{policy:LAIKA_INSIGHT_POLICY}:{})
     }};
   }));
   const matchId = randomUUID();
   const directory = join(base,game.id,matchId);
-  const recording = await recorder(directory,onRecord);
+  const standings=leaderboard||onRecord?createMatchStandings(registry):null;
+  const recording = await recorder(directory,standings?event=>{
+    standings.record(event);
+    onRecord?.(event,event.type==='start'||event.type==='tick'?{kills:standings.kills}:undefined);
+  }:undefined);
   const startupSeats=Object.fromEntries(plans.map(plan=>{
     const {id}=plan;
     const fallback=plan.human?id:id==='B'?'Laika（复刻）':'GPT-dots';
@@ -101,7 +112,7 @@ export async function makeMatch({game,root,base,seed,config={},maxTicks,timeoutM
           onSeatReady?.(id,{name:normalizePlayerName(names[id])??id,status:'process_exit'});
         }
       };
-      return await runMatch({
+      const result=await runMatch({
         game,seats,seed,config,maxTicks,timeoutMs,mode,realtime,matchId,signal,onSeatReady,diagnostics,
         beforeStart:beforeStart?async readiness=>{
           checkBots(readiness);
@@ -111,10 +122,20 @@ export async function makeMatch({game,root,base,seed,config={},maxTicks,timeoutM
           return signal?.aborted?{winner:null,reason:'stopped'}
             : Object.values(readiness).some(status=>status!=='ready')?{winner:null,reason:'startup_failed'}:null;
         }:undefined,
-        playerNames:names,humanControls,record:message => recording.write(message),
+        playerNames:names,humanControls,playerColors:Object.fromEntries(plans.flatMap(plan=>{
+          const color=custom?.colors[plan.id]??plan.registered?.color;
+          return color?[[plan.id,color]]:[];
+        })),record:message => recording.write(message),
         privilegedSeats:plans.filter(p=>p.insight).map(p=>p.id),
         botVersions:Object.fromEntries(plans.map(p=>[p.id,p.version]))
       });
+      if (leaderboard) {
+        const rows=standings.finish(result);
+        if (rows) await leaderboard.save(matchId,rows).catch(error=>{
+          console.warn('无法保存排行榜成绩（'+matchId+'）：'+error.message);
+        });
+      }
+      return result;
     } finally {
       for (const seat of Object.values(seats)) seat.close?.();
       await recording.close();

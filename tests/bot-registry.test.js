@@ -24,7 +24,7 @@ async function fixture(t) {
 test('discovers an agent Python package and runs it against registered Laika and GPT-dots with verifiable replay',async t=>{
   const {tmp,bot}=await fixture(t);
   for (const folder of ['gpt-dots','laika']) await cp(join(root,'bots',folder),join(tmp,'bots',folder),{recursive:true});
-  await manifest(bot);
+  await manifest(bot,{...declaration,color:'#4A12BB'});
   await writeFile(join(bot,'strategy.py'),'turn = 1\n');
   await writeFile(join(bot,'bot.py'),[
     'import json, sys','from strategy import turn','for line in sys.stdin:',
@@ -34,7 +34,7 @@ test('discovers an agent Python package and runs it against registered Laika and
   ].join('\n')+'\n');
   const registry=await loadBotRegistry(tmp,game.id);
   assert.deepEqual(botCatalog(registry).map(bot=>bot.id),['agent-fox','gpt-dots','laika']);
-  assert.deepEqual(botCatalog(registry)[0],{id:'agent-fox',name:'新选手'});
+  assert.deepEqual(botCatalog(registry)[0],{id:'agent-fox',name:'新选手',color:'#4a12bb'});
   assert.equal((await loadBotRegistry(tmp,'other-game')).size,0);
   const before=registry.get('agent-fox');
   await writeFile(join(bot,'strategy.py'),'turn = -1\n');
@@ -49,6 +49,7 @@ test('discovers an agent Python package and runs it against registered Laika and
   const start=data[0], ticks=data.filter(row=>row.type==='tick');
   assert.deepEqual(start.readiness,{A:'ready',B:'ready',C:'ready'});
   assert.deepEqual(start.manifest.playerNames,{A:'Laika（复刻）',B:'新选手',C:'GPT-dots'});
+  assert.deepEqual(start.manifest.playerColors,{B:'#4a12bb'});
   assert.equal(start.manifest.botVersions.A.id,'laika');
   assert.equal(start.manifest.botVersions.B.packageSha256,updated.get('agent-fox').packageSha256);
   assert.ok(ticks.length>0 && ticks.every(tick=>!tick.input.A.fallback && !tick.input.B.fallback && !tick.input.C.fallback));
@@ -61,6 +62,8 @@ test('rejects duplicate IDs, traversal and symlink escapes',async t=>{
   const noDeps={...declaration,files:[]};
   await manifest(bot,{...noDeps,entry:'../outside.py'});
   await assert.rejects(loadBotRegistry(tmp,game.id),/agent-fox\/bot.json.*valid/);
+  await manifest(bot,{...noDeps,color:'red'});
+  await assert.rejects(loadBotRegistry(tmp,game.id),/color must be #RRGGBB/);
   const outside=join(tmp,'outside.py');
   await writeFile(outside,'pass\n');
   await symlink(outside,join(bot,'bot.py'));

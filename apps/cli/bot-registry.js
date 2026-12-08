@@ -2,6 +2,8 @@ import {createHash} from 'node:crypto';
 import {readFile,readdir,realpath,stat} from 'node:fs/promises';
 import {extname,join,relative,sep} from 'node:path';
 
+import {isPlayerColor} from '../../viewer/player-color.js';
+
 const keyPattern=/^[a-z][a-z0-9-]{0,47}$/;
 const inside=(root,path)=>{
   const rel=relative(root,path);
@@ -38,6 +40,7 @@ export async function loadBotRegistry(root,gameId) {
             !validFile(data.entry) || !['.js','.mjs','.py'].includes(extname(data.entry))) {
           throw new Error('expected schema:1, protocol:1, a valid id, game, name and .js/.mjs/.py entry');
         }
+        if (Object.hasOwn(data,'color') && !isPlayerColor(data.color)) throw new Error('color must be #RRGGBB');
         const files=data.files===undefined?[]:data.files;
         if (!Array.isArray(files)||files.length>64||files.some(file=>!validFile(file)||file===data.entry)||
             new Set(files).size!==files.length) throw new Error('files must be a list of unique package-relative dependencies');
@@ -55,7 +58,7 @@ export async function loadBotRegistry(root,gameId) {
         const packageSha256=createHash('sha256').update(JSON.stringify([
           createHash('sha256').update(manifest).digest('hex'),parts
         ])).digest('hex');
-        bots.set(data.id,Object.freeze({id:data.id,name:data.name.trim(),path,sha256:parts[0][1],packageSha256}));
+        bots.set(data.id,Object.freeze({id:data.id,name:data.name.trim(),...(data.color?{color:data.color.toLowerCase()}:{}),path,sha256:parts[0][1],packageSha256}));
       } catch (error) {
         throw new Error('bots/'+item.name+'/'+name+': '+error.message,{cause:error});
       }
@@ -64,4 +67,4 @@ export async function loadBotRegistry(root,gameId) {
   return bots;
 }
 
-export const botCatalog=registry=>[...registry.values()].map(({id,name})=>({id,name})).sort((a,b)=>a.id.localeCompare(b.id,'en'));
+export const botCatalog=registry=>[...registry.values()].map(({id,name,color})=>({id,name,...(color?{color}:{})})).sort((a,b)=>a.id.localeCompare(b.id,'en'));

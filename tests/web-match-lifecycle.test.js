@@ -12,7 +12,10 @@ test('after a natural ten-round web match the same subscriber receives a fresh m
   const botDir=join(dir,'bots','fixture');
   await mkdir(botDir,{recursive:true});
   await writeFile(join(botDir,'bot.json'),JSON.stringify({
-    schema:1,protocol:1,id:'fixture',game:'tank-trouble',name:'Fixture',entry:'bot.mjs'
+    schema:1,protocol:1,id:'fixture',game:'tank-trouble',name:'Fixture',entry:'bot.mjs',color:'#334455'
+  }));
+  await writeFile(join(botDir,'second.bot.json'),JSON.stringify({
+    schema:1,protocol:1,id:'second',game:'tank-trouble',name:'Second',entry:'bot.mjs'
   }));
   await writeFile(join(botDir,'bot.mjs'),`
     import {createInterface} from 'node:readline';
@@ -66,11 +69,13 @@ test('after a natural ten-round web match the same subscriber receives a fresh m
   }
   async function start() {
     const response=await fetch(base+'/api/match',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({mode:'bots',seed:73,roundLimit:10,bots:{A:'fixture',B:'fixture'}})});
+      body:JSON.stringify({mode:'custom',seed:73,roundLimit:10,seats:{A:{bot:'fixture'},B:{bot:'second',color:'#abcdef'}}})});
     const payload=await response.json();
     assert.equal(response.status,202,JSON.stringify(payload));
     return payload.matchId;
   }
+  const board=async()=>(await fetch(base+'/api/leaderboard')).json();
+  assert.deepEqual(await board(),{rows:[],skipped:0});
   const first=await start();
   let lastRound=0;
   await eventUntil(event=>{
@@ -78,10 +83,16 @@ test('after a natural ten-round web match the same subscriber receives a fresh m
     return event.type==='end';
   });
   assert.equal(lastRound,10);
+  const recorded=await board();
+  assert.deepEqual(recorded,{rows:[
+    {id:'fixture',name:'Fixture',score:0,kills:0,matches:1,rank:1,color:'#334455'},
+    {id:'second',name:'Second',score:0,kills:0,matches:1,rank:1},
+  ],skipped:0});
   const second=await start();
   assert.notEqual(first,second);
   const opened=await eventUntil(event=>event.type==='start');
   assert.equal(opened.manifest.matchId,second);
+  assert.deepEqual(opened.manifest.playerColors,{A:'#334455',B:'#abcdef'});
   assert.deepEqual(opened.readiness,{A:'ready',B:'ready'});
   const tick=await eventUntil(event=>event.type==='tick'&&event.state.tick===1);
   for(const seat of ['A','B']){
@@ -92,4 +103,5 @@ test('after a natural ten-round web match the same subscriber receives a fresh m
   const stopped=await fetch(base+'/api/stop',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({matchId:second})});
   assert.equal(stopped.status,200);
+  assert.deepEqual(await board(),recorded);
 });

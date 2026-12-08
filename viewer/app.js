@@ -1,6 +1,7 @@
 import { matchOptionDefinitions, validOption, tidyName, readSetup, saveSetup, clearSetup, sanitizeSetup } from './settings-store.js';
 import { renderers } from './renderers.js';
-import { emptyKillTotals, countKills } from './score-data.js';
+import { isPlayerColor } from './player-color.js';
+import { emptyKillTotals, countKills, rankStandings } from './score-data.js';
 import { indexLethalProjectiles, lethalProjectileRings } from './replay-highlight.js';
 import { matchMode, keyboardAction, keySeat, pointerAction, humanControls, humanHelp, pointerSeat, controlLabels } from './input.js';
 
@@ -14,7 +15,7 @@ const el = Object.fromEntries([
   'kill-panel', 'kill-markers', 'kill-status', 'readiness-warning',
   'live-clock','arena-alive','live-summary','menu-hero','setup-view','menu-start','open-setup','close-setup','setup-inspection','menu-replay','hero-tank-a','hero-tank-b',
   'startup-panel','startup-title','startup-count','startup-progress','startup-seats','startup-seconds','startup-cancel',
-  'custom-seat-list', 'custom-seat-status', 'custom-start',
+  'custom-seat-list', 'custom-seat-status', 'custom-start', 'open-leaderboard', 'leaderboard', 'leaderboard-status', 'leaderboard-rows',
   'seat-name-A', 'seat-name-B', 'seat-name-C', 'seat-name-D', 'seat-name-E', 'seat-name-F', 'seat-name-G', 'seat-name-H', 'seat-bot-A', 'seat-bot-B', 'seat-bot-C', 'bot-catalog-status',
   'timeline', 'prev', 'next', 'event-count', 'event-hint', 'event-list', 'frame-actions',
 ].map((id) => [id, byId(id)]));
@@ -67,6 +68,7 @@ let autoMazeDensities = {};
 let autoPickupProfiles = {};
 const densityLabel = Object.freeze({ open: '开阔', classic: '经典', dense: '密集' });
 let botCatalog = new Map();
+let botColors = new Map();
 const seatIds = [...'ABCDEFGH'];
 const customSeats = new Map();
 let customError = '';
@@ -78,6 +80,7 @@ let eventRowsDirty = true;
 let importSequence = 0;
 let inputEpoch = 0;
 let scoreKey = '';
+let railOrderKey = '';
 let hudRows = [];
 let fieldRatio = '';
 let paintedRecord = null;
@@ -276,15 +279,17 @@ function renderScoreboard(match, state, renderer, kills = {}) {
   teamScore.hidden = activeTeams.length === 0;
   setText(teamScore, activeTeams.map((team) => `队伍 ${teamLetter(team)}：${state?.teamScores?.[team] ?? 0} 分`).join('　·　'));
   const names = ids.map((id) => playerName(match.manifest, id));
-  const key = JSON.stringify([match.manifest?.mode, ids, names, ids.map((id) => teams[id]), renderer?.title]);
+  const colors=match.manifest?.playerColors;
+  const key = JSON.stringify([match.manifest?.mode, ids, names, ids.map((id) => teams[id]), ids.map(id=>colors?.[id]), renderer?.title]);
   if (scoreKey !== key) {
     scoreKey = key;
+    railOrderKey = '';
     const items = document.createDocumentFragment();
     const railItems = document.createDocumentFragment();
     hudRows = ids.map((id, index) => {
       const card = makeNode('div', 'score player-result');
       const player = playerLabel(match.manifest, id);
-      const color = renderer?.seatColor?.(index, match.manifest?.mode, id);
+      const color = renderer?.seatColor?.(index, match.manifest?.mode, id, colors?.[id]);
       const identity = makeNode('div', 'score-identity');
       const name = makeNode('strong', 'score-name', names[index]);
       name.dir = 'auto';
@@ -326,23 +331,38 @@ function renderScoreboard(match, state, renderer, kills = {}) {
       railName.dir = 'auto';
       const count = makeNode('strong', 'kill-number', '0');
       const railScore = makeNode('strong', 'kill-score');
-      rail.append(railIcon, railName, railScore, count);
+      const rank = makeNode('span', 'kill-rank');
+      rail.append(rank, railIcon, railName, railScore, count);
       rail.title = player;
       items.append(card);
       railItems.append(rail);
       return { id, player, card, icon, number, ammo, slots, available, equip, weaponIcon, life, shieldBadge, shieldText, railScore,
-        weaponText, rail, railIcon, count, maxAmmo: 0, bars: [], equipment: undefined, hadShield: false };
+        weaponText, rail, railIcon, count, rank, maxAmmo: 0, bars: [], equipment: undefined, hadShield: false };
     });
     el.scoreboard.replaceChildren(items);
     el['kill-board'].replaceChildren(railItems);
     el.scoreboard.style.setProperty('--score-columns', Math.min(4, ids.length || 2));
     el.stage.classList.toggle('many-seats', ids.length > 4);
     hudRows.forEach(({ id, icon, railIcon }, index) => {
-      renderer?.scoreIcon?.(icon, index, match.manifest?.mode, id);
-      renderer?.scoreIcon?.(railIcon, index, match.manifest?.mode, id);
+      renderer?.scoreIcon?.(icon, index, match.manifest?.mode, id, colors?.[id]);
+      renderer?.scoreIcon?.(railIcon, index, match.manifest?.mode, id, colors?.[id]);
     });
   }
-  for (const row of hudRows) {
+  const rankings=rankStandings(hudRows.map(row=>({
+    id:row.id,row,
+    score:teamIds.includes(teams[row.id])?(state?.teamScores?.[teams[row.id]]??0)
+      :(state?.scores?.[row.id]??(state?.result?.winner===row.id?1:0)),
+    kills:Number.isSafeInteger(kills[row.id])?Math.max(0,kills[row.id]):0,
+  })));
+  const orderKey=rankings.map(item=>item.id+item.rank).join(',');
+  if (orderKey!==railOrderKey) {
+    railOrderKey=orderKey;
+    for (const {row,rank} of rankings) {
+      setText(row.rank, rank);
+      el['kill-board'].append(row.rail);
+    }
+  }
+  for (const {row,score:displayedScore,kills:killCount} of rankings) {
     const tank = state?.tanks?.find(({ id }) => id === row.id);
     const dead = tank?.alive === false;
     const score = state?.scores?.[row.id] ?? (state?.result?.winner === row.id ? 1 : 0);
@@ -350,13 +370,12 @@ function renderScoreboard(match, state, renderer, kills = {}) {
     const equipped = renderer?.equippedWeapon?.(tank, state) ?? null;
     const weapon = equipped && renderer?.weaponLabel?.(equipped);
     const shield = tank?.shield === true && !dead;
-    const killCount = Number.isSafeInteger(kills[row.id]) ? Math.max(0, kills[row.id]) : 0;
     row.card.classList.toggle('is-destroyed', dead);
     row.rail.classList.toggle('is-destroyed', dead);
     row.number.hidden = teamIds.includes(teams[row.id]);
     setText(row.number, score);
     setText(row.life, dead ? '已击毁' : '存活');
-    setText(row.railScore, teamIds.includes(teams[row.id]) ? (state?.teamScores?.[teams[row.id]] ?? 0) : score);
+    setText(row.railScore, displayedScore);
     row.railScore.title = '比分';
     row.count.title = '击杀';
     row.ammo.hidden = !ammo || dead;
@@ -585,6 +604,7 @@ function render() {
       renderer.draw(el.battle, record.state, {
         mode: match.manifest?.mode,
         teams: teamsFor(match.manifest, record.state),
+        playerColors: match.manifest?.playerColors,
         effects: effectsAt(match.frames, current, match.manifest?.tickRate),
         lethalRings: replay ? lethalProjectileRings(replay.lethalIndex, record, current) : [],
       });
@@ -827,6 +847,39 @@ el['setup-inspection'].addEventListener('click', () => {
   el.details.scrollIntoView?.({ block: 'nearest' });
   el.seed.focus?.();
 });
+el['open-leaderboard'].addEventListener('click', async () => {
+  const dialog=el.leaderboard;
+  dialog.showModal();
+  el['leaderboard-rows'].replaceChildren();
+  setText(el['leaderboard-status'],'正在读取排行榜…');
+  const request=Symbol();
+  dialog.leaderboardRequest=request;
+  try {
+    const response=await fetch('/api/leaderboard',{signal:AbortSignal.timeout(5000)});
+    if (!response.ok) throw new Error('HTTP '+response.status);
+    const {rows,skipped}=await response.json();
+    if (!dialog.open || dialog.leaderboardRequest!==request) return;
+    const items=document.createDocumentFragment();
+    for(const row of rows) {
+      const tr=makeNode('tr');
+      const identity=makeNode('th','ranking-bot',row.name);
+      identity.scope='row';
+      if(isPlayerColor(row.color)) {
+        const dot=makeNode('span','ranking-color');
+        dot.style.backgroundColor=row.color;
+        dot.setAttribute('aria-hidden','true');
+        identity.prepend(dot);
+      }
+      const badge=makeNode('td','',row.rank);
+      tr.append(badge,identity,...[row.score,row.kills,row.matches].map(value=>makeNode('td','',value)));
+      items.append(tr);
+    }
+    el['leaderboard-rows'].replaceChildren(items);
+    setText(el['leaderboard-status'],skipped?`跳过 ${skipped} 条无法读取的成绩。`:rows.length?'':'还没有符合条件的成绩。');
+  } catch {
+    if (dialog.open && dialog.leaderboardRequest===request) setText(el['leaderboard-status'],'读取失败，关闭后重新打开可重试。');
+  }
+});
 el['menu-replay'].addEventListener('click', () => el['replay-file'].click());
 el['startup-cancel'].addEventListener('click', () => {
   if (startupDismissed()) {
@@ -894,6 +947,7 @@ function readCustomSeats() {
       controls.add(choice);
       seats[id] = { control: choice };
     } else return { seats, error: '每套本地控制只能使用一次，请检查席位配置。' };
+    if (Object.hasOwn(setup.colors,id)) seats[id].color=setup.colors[id];
   }
   const teams = el['team-mode'].checked
     ? Object.fromEntries(Object.keys(seats).map((id) => [id, customSeats.get(id).team.value]))
@@ -907,7 +961,13 @@ function readCustomSeats() {
 
 function updateCustomSeatOptions() {
   const selected = new Map([...customSeats].map(([id, { select }]) => [id, select.value]));
-  for (const [id, { options, team }] of customSeats) {
+  for (const [id, { options, team, tint, picker, reset }] of customSeats) {
+    const choice=selected.get(id);
+    const botColor=choice.startsWith('bot:')?botColors.get(choice.slice(4)):undefined;
+    const defaultColor=renderers['tank-trouble']?.seatColor?.(0,'custom',id,botColor)??'#888888';
+    tint.hidden=!choice;
+    picker.value=setup.colors[id]??defaultColor;
+    reset.disabled=!Object.hasOwn(setup.colors,id);
     team.hidden = !el['team-mode'].checked || !selected.get(id);
     team.disabled = team.hidden;
     for (const option of options) {
@@ -961,10 +1021,28 @@ function rebuildCustomSeats() {
       saveSetup(setup);
       updateCustomSeatOptions();
     });
-    customSeats.set(id, { select, options, team });
+    const tint=makeNode('span','seat-color');
+    const picker=makeNode('input');
+    picker.type='color';
+    picker.setAttribute('aria-label',`座位 ${id} 的颜色`);
+    picker.addEventListener('change',()=>{
+      setup.colors[id]=picker.value;
+      saveSetup(setup);
+      updateCustomSeatOptions();
+    });
+    const reset=makeNode('button','','默认');
+    reset.type='button';
+    reset.setAttribute('aria-label',`座位 ${id} 恢复默认颜色`);
+    reset.addEventListener('click',()=>{
+      delete setup.colors[id];
+      saveSetup(setup);
+      updateCustomSeatOptions();
+    });
+    tint.append(picker,reset);
+    customSeats.set(id, { select, options, team, tint, picker, reset });
     const row = makeNode('div', 'custom-seat-row');
     label.append(select);
-    row.append(label, team);
+    row.append(label, team, tint);
     items.append(row);
   }
   el['custom-seat-list'].replaceChildren(items);
@@ -1000,6 +1078,7 @@ async function loadBotCatalog() {
     const entries = data.bots.filter(bot => typeof bot?.id === 'string' && bot.id && typeof bot.name === 'string' && bot.name);
     entries.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     botCatalog = new Map(entries.map(({ id, name }) => [id, name]));
+    botColors = new Map(entries.filter(bot=>isPlayerColor(bot.color)).map(({id,color})=>[id,color]));
     if (!botCatalog.size) {
       status.textContent = '没有已注册的机器人，本地多人仍可开局。';
       return;

@@ -1,3 +1,5 @@
+import {isPlayerColor} from './player-color.js';
+
 const KEY = 'arena-agent.setup.v1';
 const seats = [...'ABCDEFGH'];
 const botId = /^[a-z][a-z0-9-]{0,47}$/;
@@ -48,6 +50,7 @@ export function sanitizeSetup(value) {
       occupied.add(control);
       return true;
     }),
+    colors: selected(data.colors, seats, isPlayerColor),
     teams: selected(data.teams, seats, value => ['1', '2', '3', '4'].includes(value)),
     names: Object.fromEntries(Object.entries(selected(data.names, seats, value =>
       typeof value === 'string' && Array.from(tidyName(value)).length <= 24)).map(([id, value]) => [id, tidyName(value)])),

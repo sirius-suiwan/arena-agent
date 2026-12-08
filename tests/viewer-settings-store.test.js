@@ -8,14 +8,14 @@ test('setup storage keeps only validated settings and never keeps a fixed seed',
     options: {cols: 1000, rows: 8, mapSizeMode: 'auto', mazeComplexity: 'auto', simulationRate: '25', shrinkCenter: 'center', friendlyFire: false},
     bots: {A: 'gpt-dots', B: '../unsafe', C: ''},
     seats: {A: 'control:arrows', B: 'control:arrows', C: 'bot:laika', D: '', X: 'control:mouse'},
-    teams: {A: '2', C: '6'}, teamMode: true,
+    colors: {A: '#876abc', B: 'red'}, teams: {A: '2', C: '6'}, teamMode: true,
     names: {A: '  One   Two  ', B: '🌲'.repeat(25)},
   });
   assert.deepEqual(invalid, {
     options: {rows: 8, mapSizeMode: 'auto', mazeComplexity: 'auto', friendlyFire: false, shrinkCenter: 'center'},
     bots: {A: 'gpt-dots', C: ''},
     seats: {A: 'control:arrows', C: 'bot:laika', D: ''},
-    teams: {A: '2'}, names: {A: 'One Two'}, teamMode: true,
+    colors: {A: '#876abc'}, teams: {A: '2'}, names: {A: 'One Two'}, teamMode: true,
   });
 });
 

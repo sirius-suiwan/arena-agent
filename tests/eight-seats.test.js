@@ -17,9 +17,9 @@ test('custom roster validates closed seat IDs, registered bots and exclusive hum
   const registry=new Map([['gpt-dots',{}]]);
   const arrows={control:'arrows'}, esdf={control:'esdf'}, mouse={control:'mouse'}, bot={bot:'gpt-dots'};
   assert.deepEqual(parseCustomSeats({H:mouse,F:esdf,B:bot,A:arrows},registry),{
-    ids:['A','B','F','H'],paths:{B:'gpt-dots'},humanControls:{A:'arrows',F:'esdf',H:'mouse'}
+    ids:['A','B','F','H'],paths:{B:'gpt-dots'},humanControls:{A:'arrows',F:'esdf',H:'mouse'},colors:{}
   });
-  for (const seats of [{}, {A:arrows}, {A:arrows,I:bot}, {A:arrows,B:{bot:'unknown'}},
+  for (const seats of [{}, {A:arrows}, {A:arrows,I:bot}, {A:arrows,B:{bot:'unknown'}}, {A:arrows,B:{...bot,color:'blue'}}, {A:arrows,B:{color:'#123456'}},
     {A:arrows,B:{bot:'../bot.py'}}, {A:arrows,B:{bot:'gpt-dots',control:'mouse'}}, {A:arrows,B:{control:'nope'}},
     {A:arrows,B:arrows,C:esdf,D:mouse}, {A:bot,B:bot,C:bot,D:bot,E:bot,F:bot,G:bot,H:bot,I:bot}]) {
     assert.throws(()=>parseCustomSeats(seats,registry));
@@ -59,12 +59,13 @@ test('sparse mixed roster keeps bot and human seat identity at 30 Hz',async t=>{
   const dir=()=>({act:()=>({value:{throttle:0,turn:1,fire:false}})});
   const selected=gameForRate(30);
   const match=await makeMatch({game:selected,root,base,seed:12,mode:'custom',maxTicks:15,timeoutMs:1000,
-    roster:{B:{control:'esdf'},C:{bot:'laika'},E:{control:'arrows'},H:{control:'mouse'}},
+    roster:{B:{control:'esdf'},C:{bot:'laika',color:'#AB12CD'},E:{control:'arrows'},H:{control:'mouse',color:'#123456'}},
     human:{B:dir(),E:dir(),H:dir()},playerNames:{H:'鼠标玩家'},registry,recorder});
   await match.run();
   const [start,tick]=await readLog(match.directory);
   assert.deepEqual(start.manifest.players,['B','C','E','H']);
   assert.deepEqual(start.manifest.humanControls,{B:'esdf',E:'arrows',H:'mouse'});
+  assert.deepEqual(start.manifest.playerColors,{C:'#ab12cd',H:'#123456'});
   assert.equal(start.manifest.playerNames.H,'鼠标玩家');
   assert.equal(start.manifest.botVersions.H.kind,'human');
   assert.equal(tick.input.H.accepted.turn,1);

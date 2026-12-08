@@ -30,6 +30,7 @@
           <nav class="menu-actions" aria-label="主菜单">
             <button type="submit" form="match-form" name="mode" value="custom" id="menu-start" class="nav-primary">开始对局</button>
             <button type="button" id="open-setup">对局设置</button>
+            <button type="button" id="open-leaderboard">排行榜</button>
             <button type="button" id="menu-replay">打开回放</button>
             <a href="/">选择游戏</a>
             <button type="button" id="continue-match" hidden>返回对局</button>
@@ -176,6 +177,15 @@
       </details>
       <p id="human-help" class="hint control-hint" hidden></p>
     </section>
+    <dialog id="leaderboard" aria-labelledby="leaderboard-title">
+      <header class="setup-head"><h2 id="leaderboard-title">Bot 排行榜</h2><form method="dialog"><button>关闭</button></form></header>
+      <p class="hint">仅统计完整结束、且每席是不同已注册 Bot 的个人对战。先看累计得分，同分再看击杀；两项相同则并列。</p>
+      <p id="leaderboard-status" role="status"></p>
+      <div class="ranking-scroll">
+        <table><thead><tr><th scope="col">排名</th><th scope="col">Bot</th><th scope="col">积分</th><th scope="col">击杀</th><th scope="col">场次</th></tr></thead>
+        <tbody id="leaderboard-rows"></tbody></table>
+      </div>
+    </dialog>
     <p id="readiness-warning" class="error" role="status" hidden></p>
     <p id="status" class="visually-hidden" role="status" aria-live="polite">等待开局，或打开已有的回放。</p>
     <p id="error" class="error" role="alert" hidden></p>

@@ -6,6 +6,7 @@ import {readReplay,recorder,REPLAY_FILENAME,verifyReplay} from '../../replay/ind
 import {replayReport} from '../../replay/report.js';
 import {makeMatch,playersForMode,seatIds} from './match-options.js';
 import {loadBotRegistry} from './bot-registry.js';
+import {openLeaderboard} from './leaderboard.js';
 import {serve} from './serve.js';
 import {randomMatchSeed} from './seed.js';
 import {applyTankOptions} from './tank-options.js';
@@ -65,6 +66,7 @@ try {
       throw new Error('--seed and --rounds exceed the safe integer range');
     }
     const bots=await loadBotRegistry(root,game.id);
+    const leaderboard=openLeaderboard(root,game.id);
     const paths=seatValues('bot-');
     if (values.teams!==undefined) config.teams=selectedGame.validateTeams(JSON.parse(values.teams),playersForMode('bots',paths));
     for (const choice of Object.values(paths)) {
@@ -76,7 +78,7 @@ try {
       const match = await makeMatch({
         game:selectedGame,root,playerNames,base:resolve(values.out ?? 'runs'),seed:baseSeed===undefined?randomMatchSeed():baseSeed+i,
         maxTicks:integer(values['max-ticks']),timeoutMs:integer(values['timeout-ms']),
-        paths,registry:bots,config,recorder
+        paths,registry:bots,config,recorder,leaderboard
       });
       console.log(JSON.stringify({directory:match.directory,result:await match.run()}));
     }

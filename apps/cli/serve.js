@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {performance} from 'node:perf_hooks';
 import {setTimeout as delay} from 'node:timers/promises';
 import {recorder} from '../../replay/index.js';
-import {countKills,emptyKillTotals} from '../../viewer/score-data.js';
+import {openLeaderboard} from './leaderboard.js';
 import {humansForMode,makeMatch,parseCustomSeats,playersForMode,seatIds} from './match-options.js';
 import {botCatalog,loadBotRegistry} from './bot-registry.js';
 import {applyTankOptions,tankOptions} from './tank-options.js';
@@ -35,25 +35,25 @@ export async function serve({game,selectGame=rate=>rate===game.tickRate?game:nul
       .map(file=>'games/'+game.id+'/'+file)
   ]);
   const storage=await openReplayStorage(root,base);
+  const leaderboard=openLeaderboard(root,game.id);
   const clients = new Set();
   let active=false, first, latest, terminal, currentMatch;
-  let inputs=new Map(), kills={};
-  const send = (res,event) => {
-    if (!event || res.destroyed) return;
+  let inputs=new Map();
+  const encode=event=>'data: '+JSON.stringify(event)+'\n\n';
+  const send = (res,message) => {
+    if (!message || res.destroyed) return;
     if (res.writableLength > 256*1024) {res.destroy();return;}
-    res.write('data: '+JSON.stringify(event)+'\n\n');
+    res.write(message);
   };
   const publish = event => {
-    if (event.type==='start') {
-      kills=emptyKillTotals(event.manifest.players);
-      first=event={...event,stats:{kills}};
-    }
-    if (event.type==='tick') {
-      kills=countKills(kills,event.events,event.state.teams);
-      latest=event={...event,stats:{kills}};
-    }
+    // Store reconnect snapshots, but encode only once for all live clients.
+    if (event.type==='start') first=event;
+    if (event.type==='tick') latest=event;
     if (event.type==='end' || event.type==='error') terminal=event;
-    for (const res of clients) send(res,event);
+    if (clients.size) {
+      const message=encode(event);
+      for (const res of clients) send(res,message);
+    }
   };
   const startupSnapshot=session=>{
     if(!session||session.phase==='running'||session.phase==='finished') return null;
@@ -113,6 +113,10 @@ export async function serve({game,selectGame=rate=>rate===game.tickRate?game:nul
         }
         return json(res,405,{error:'method not allowed'});
       }
+      if (req.method==='GET' && path==='/api/leaderboard') {
+        res.setHeader('Cache-Control','no-store');
+        return json(res,200,await leaderboard.list());
+      }
       if (req.method==='GET' && path==='/api/bots') return json(res,200,{bots:botCatalog(await loadBotRegistry(root,game.id))});
       if (req.method==='GET' && path==='/api/options') return json(res,200,tankOptions({...config,simulationRate:game.tickRate}));
       if (req.method==='GET' && path==='/api/events') {
@@ -121,7 +125,7 @@ export async function serve({game,selectGame=rate=>rate===game.tickRate?game:nul
         res.write(': connected\n\n');
         clients.add(res);
         res.on('close',()=>clients.delete(res));
-        for (const event of [startupSnapshot(currentMatch),first,latest,terminal]) send(res,event);
+        for (const event of [startupSnapshot(currentMatch),first,latest,terminal]) if (event) send(res,encode(event));
         return;
       }
       if (req.method==='POST' && path==='/api/stop') {
@@ -186,8 +190,8 @@ export async function serve({game,selectGame=rate=>rate===game.tickRate?game:nul
           const {directory:replayDirectory}=await storage.current();
           let finished;
           const controller=new AbortController();
-          const match=await makeMatch({game:selectedGame,root,base:replayDirectory,config:matchConfig,seed,mode,paths,roster:data.seats,registry,playerNames:names,realtime:true,human:Object.fromEntries([...inputs.keys()].map(id=>[id,human(id)])),recorder,
-            onRecord:event=>{
+          const match=await makeMatch({game:selectedGame,root,base:replayDirectory,config:matchConfig,seed,mode,paths,roster:data.seats,registry,playerNames:names,realtime:true,human:Object.fromEntries([...inputs.keys()].map(id=>[id,human(id)])),recorder,leaderboard,
+            onRecord:(event,stats)=>{
               if (event.type==='end') { finished=event; return; }
               if (event.type==='start') {
                 // The disk keeps this zero-tick record on failure/cancel.
@@ -198,7 +202,7 @@ export async function serve({game,selectGame=rate=>rate===game.tickRate?game:nul
                 session.phase='running';
               }
               publish(event.state&&selectedGame.spectateState
-                ? {...event,state:selectedGame.spectateState(event.state)} : event);
+                ? {...event,state:selectedGame.spectateState(event.state),stats} : event);
             }});
           const diagnostics=createMatchPerformance({matchId:match.matchId,game:selectedGame.id,
             rulesVersion:selectedGame.version,tickRate:selectedGame.tickRate,mode,seatIds:Object.keys(match.startupSeats)});
