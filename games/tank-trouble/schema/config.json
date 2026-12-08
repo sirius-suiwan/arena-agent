@@ -17,6 +17,11 @@
     "roundLimit": {"type": "integer", "minimum": 0, "maximum": 20, "default": 0},
     "mazeComplexity": {"enum": ["open", "classic", "dense"], "default": "classic"},
     "friendlyFire": {"type": "boolean", "default": false},
+    "humanProtectionSeats": {
+      "type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[A-H]$"},
+      "description": "Host-derived human seats when protection is enabled in a match with at least three bots; absent otherwise."
+    },
     "teams": {
       "type": "object",
       "propertyNames": {"pattern": "^[A-H]$"},

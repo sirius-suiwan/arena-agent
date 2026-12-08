@@ -43,18 +43,26 @@ function observe(state,playerId) {
     shellLimit,
     zone:{...zone,outsideTicks:{...zone.outsideTicks}},
     friendlyFire,
+    ...(state.config.humanProtectionSeats?{humanProtection:{
+      seats:[...state.config.humanProtectionSeats],active:state.humanProtectionActive
+    }}:{}),
     ...(teams?{teams:{...teams}}:{}),
     profile:{...profile}
   };
 }
 
-function makeClassic(tickRate) {
+function makeClassic(tickRate,humanProtection=false) {
   const profile=classicProfile(tickRate);
   const round=Object.freeze({
     id:'tank-trouble',
-    version:'10-'+tickRate,
+    version:(humanProtection?'11-':'10-')+tickRate,
     tickRate,
-    init:input=>classic.init(input,tickRate),
+    init(input) {
+      if (Object.hasOwn(input.config??{},'humanProtectionSeats')!==humanProtection) {
+        throw new Error('human protection configuration does not match the rules version');
+      }
+      return classic.init(input,tickRate);
+    },
     observe,
     insightCapabilitiesForConfig:config=>config.shrinkCenter==='random'
       ? ['pickup-forecast','shrink-destination'] : ['pickup-forecast'],
@@ -79,8 +87,12 @@ function makeClassic(tickRate) {
 }
 
 export const gamesByRate=Object.freeze(Object.fromEntries(CLASSIC_TICK_RATES.map(rate=>[rate,makeClassic(rate)])));
-export function gameForRate(tickRate) {
+const protectedGamesByRate=Object.freeze(Object.fromEntries(CLASSIC_TICK_RATES.map(rate=>[rate,makeClassic(rate,true)])));
+export const gamesByVersion=Object.freeze(Object.fromEntries([
+  ...Object.values(gamesByRate),...Object.values(protectedGamesByRate)
+].map(g=>[g.id+'@'+g.version,g])));
+export function gameForRate(tickRate,{humanProtection=false}={}) {
   if (!CLASSIC_TICK_RATES.includes(tickRate)) throw new RangeError('Classic tick rate must be 25, 30 or 60 Hz');
-  return gamesByRate[tickRate];
+  return (humanProtection?protectedGamesByRate:gamesByRate)[tickRate];
 }
 export const game=gameForRate(CLASSIC_DATA.defaultSimulationRate);

@@ -205,7 +205,7 @@ export async function serve({game,selectGame=rate=>rate===game.tickRate?game:nul
                 ? {...event,state:selectedGame.spectateState(event.state),stats} : event);
             }});
           const diagnostics=createMatchPerformance({matchId:match.matchId,game:selectedGame.id,
-            rulesVersion:selectedGame.version,tickRate:selectedGame.tickRate,mode,seatIds:Object.keys(match.startupSeats)});
+            rulesVersion:match.rulesVersion,tickRate:selectedGame.tickRate,mode,seatIds:Object.keys(match.startupSeats)});
           const session={id:match.matchId,controller,game:selectedGame,mode,phase:'waiting',seats:match.startupSeats,diagnostics};
           currentMatch=session;
           publishStartup(session);

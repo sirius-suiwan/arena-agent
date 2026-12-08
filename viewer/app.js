@@ -7,7 +7,7 @@ import { matchMode, keyboardAction, keySeat, pointerAction, humanControls, human
 
 const byId = (id) => document.getElementById(id);
 const el = Object.fromEntries([
-  'battle', 'mode-label', 'match-form', 'seed', 'match-seed', 'match-insight', 'simulation-rate', 'map-size-mode', 'map-size-preview', 'reset-setup', 'shrink-center', 'shrink-after', 'shrink-duration', 'round-limit', 'maze-cols', 'maze-rows', 'maze-complexity', 'friendly-fire', 'team-mode', 'team-scoreboard', 'arena-zone', 'back-live', 'replay-file',
+  'battle', 'mode-label', 'match-form', 'seed', 'match-seed', 'match-insight', 'simulation-rate', 'map-size-mode', 'map-size-preview', 'reset-setup', 'shrink-center', 'shrink-after', 'shrink-duration', 'round-limit', 'maze-cols', 'maze-rows', 'maze-complexity', 'friendly-fire', 'human-protection', 'team-mode', 'team-scoreboard', 'arena-zone', 'back-live', 'replay-file',
   'status', 'error', 'frame-label', 'time-label', 'human-help', 'timeline-panel',
   'match-id', 'match-id-value', 'match-id-copy',
   'match-controls', 'stop-match', 'play-replay', 'stop-replay', 'details', 'menu', 'stage', 'return-menu', 'continue-match',
@@ -374,7 +374,9 @@ function renderScoreboard(match, state, renderer, kills = {}) {
     row.rail.classList.toggle('is-destroyed', dead);
     row.number.hidden = teamIds.includes(teams[row.id]);
     setText(row.number, score);
-    setText(row.life, dead ? '已击毁' : '存活');
+    const protectedHuman=!dead&&state?.humanProtectionActive&&state.config?.humanProtectionSeats?.includes(row.id);
+    row.life.classList.toggle('is-protected',Boolean(protectedHuman));
+    setText(row.life, dead ? '已击毁' : protectedHuman ? '真人保护' : '存活');
     setText(row.railScore, displayedScore);
     row.railScore.title = '比分';
     row.count.title = '击杀';
@@ -407,7 +409,7 @@ function renderScoreboard(match, state, renderer, kills = {}) {
     row.shieldBadge.hidden = row.shieldText.hidden = !shield;
     if (shield && !row.hadShield) renderer?.weaponIcon?.(row.shieldBadge, 'shield');
     row.hadShield = shield;
-    row.card.setAttribute('aria-label', `选手 ${row.player}：${teamIds.includes(teams[row.id]) ? '队伍 ' + teamLetter(teams[row.id]) : score + ' 分'}${dead ? '，本局已击毁' : ''}${ammo ? `，空闲普通弹槽 ${ammo.available}/${ammo.limit}` : ''}${weapon ? `，已装备${weapon}` : ''}${shield ? '，护盾剩余一次' : ''}`);
+    row.card.setAttribute('aria-label', `选手 ${row.player}：${teamIds.includes(teams[row.id]) ? '队伍 ' + teamLetter(teams[row.id]) : score + ' 分'}${dead ? '，本局已击毁' : protectedHuman ? '，免受 Bot 攻击' : ''}${ammo ? `，空闲普通弹槽 ${ammo.available}/${ammo.limit}` : ''}${weapon ? `，已装备${weapon}` : ''}${shield ? '，护盾剩余一次' : ''}`);
   }
   const alive = state?.tanks?.filter(tank => tank.alive !== false).length ?? 0;
   setText(el['arena-alive'], state?.tanks?.length ? `${alive}/${state.tanks.length} 存活` : '');
@@ -1353,14 +1355,14 @@ function rendererFor(manifest) {
 
 async function readReplay(file, stillCurrent) {
   if (typeof DecompressionStream !== 'function') throw new Error('当前浏览器不支持 gzip 回放，请使用新版浏览器。');
-  const [{ createReplayReconstructor, parseReplayLine, MAX_REPLAY_LINE }, { gameForRate }] = await Promise.all([
+  const [{ createReplayReconstructor, parseReplayLine, MAX_REPLAY_LINE }, { gamesByVersion }] = await Promise.all([
     import('/replay/reconstruct.js'),
     import('/games/tank-trouble/adapter/index.js'),
   ]);
   if (!stillCurrent()) return null;
   const reconstruct = createReplayReconstructor((manifest) => {
     if (manifest?.game !== 'tank-trouble') return null;
-    return gameForRate(manifest.tickRate);
+    return gamesByVersion[manifest.game+'@'+manifest.rulesVersion];
   }, { mode: 'playback' });
   const candidate = blank();
   const reader = file.stream()

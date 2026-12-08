@@ -1,7 +1,7 @@
 import {parseArgs} from 'node:util';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {game,gamesByRate,gameForRate} from '../../games/tank-trouble/adapter/index.js';
+import {game,gamesByVersion,gameForRate} from '../../games/tank-trouble/adapter/index.js';
 import {readReplay,recorder,REPLAY_FILENAME,verifyReplay} from '../../replay/index.js';
 import {replayReport} from '../../replay/report.js';
 import {makeMatch,playersForMode,seatIds} from './match-options.js';
@@ -12,7 +12,7 @@ import {randomMatchSeed} from './seed.js';
 import {applyTankOptions} from './tank-options.js';
 
 const root = fileURLToPath(new URL('../../',import.meta.url));
-const registry = Object.freeze(Object.fromEntries(Object.values(gamesByRate).map(g=>[g.id+'@'+g.version,g])));
+const registry = gamesByVersion;
 const [command,...args] = process.argv.slice(2);
 const seatFlags=prefix=>Object.fromEntries(seatIds.map(id=>[prefix+id.toLowerCase(),{type:'string'}]));
 

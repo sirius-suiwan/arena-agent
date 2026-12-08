@@ -9,7 +9,7 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {performance} from 'node:perf_hooks';
 import {test} from 'node:test';
-import {gameForRate} from '../games/tank-trouble/adapter/index.js';
+import {gamesByVersion} from '../games/tank-trouble/adapter/index.js';
 import {verifyReplay} from '../replay/index.js';
 import {readRows,writeRows} from './fixtures/replay-file.js';
 
@@ -45,7 +45,7 @@ async function fixture(t) {
   const marker=join(dir,'observed');
   const child=spawn(process.execPath,['--input-type=module','-e',`
     import {serve} from './apps/cli/serve.js';
-    import {gameForRate} from './games/tank-trouble/adapter/index.js';
+    import {gameForRate,gamesByVersion} from './games/tank-trouble/adapter/index.js';
     await serve({game:gameForRate(25),root:process.env.TEST_ROOT,base:process.env.TEST_ROOT+'/runs',
       port:Number(process.env.TEST_PORT)});
   `],{env:{...process.env,TEST_ROOT:dir,TEST_PORT:String(port),TEST_MARKER:marker,XDG_CONFIG_HOME:join(dir,'config')},stdio:['ignore','pipe','pipe']});
@@ -85,8 +85,7 @@ async function fixture(t) {
   return {url,marker,post,start,events,path:id=>join(dir,'runs','tank-trouble',id,'match.jsonl.gz')};
 }
 
-const game=gameForRate(25);
-const registry={[game.id]:game};
+const registry=gamesByVersion;
 const when=(id,phase)=>e=>e.type==='startup'&&e.matchId===id&&e.phase===phase;
 const neutral={throttle:0,turn:0,fire:false};
 
@@ -94,7 +93,10 @@ test('web gate reports late bots, then holds all seven until a full countdown an
   const web=await fixture(t);
   const live=await web.events();
   const seats=Object.fromEntries([...'BCDEFGH'].map(id=>[id,{bot:id==='H'?'late':'quick'}]));
-  const id=await web.start({mode:'custom',seats:{A:{control:'arrows'},...seats}});
+  assert.equal((await (await fetch(web.url+'/api/options')).json()).humanProtection,false);
+  assert.equal((await web.post('/api/match',{mode:'custom',humanProtection:'yes'})).status,400);
+  const id=await web.start({mode:'custom',humanProtection:true,humanProtectionSeats:['H'],
+    seats:{A:{control:'arrows'},...seats}});
   const progress=await live.next(e=>when(id,'waiting')(e)&&e.seats.B.status==='ready');
   assert.equal(progress.seats.A.status,'ready');
   assert.deepEqual(progress.seats.H,{name:'较晚选手',status:'pending'});
@@ -124,6 +126,9 @@ test('web gate reports late bots, then holds all seven until a full countdown an
   await reconnect.close();
   const opened=await live.next(e=>e.type==='start'&&e.manifest.matchId===id);
   assert.ok(performance.now()-began>=2850,'the host cut short its opening countdown');
+  assert.equal(opened.manifest.rulesVersion,'11-25');
+  assert.deepEqual(opened.manifest.config.humanProtectionSeats,['A']);
+  assert.equal(opened.state.humanProtectionActive,true);
   assert.ok(Object.values(opened.readiness).every(r=>r==='ready'));
   stalled.end(JSON.stringify(played).slice(1));
   assert.equal(await stale,409);

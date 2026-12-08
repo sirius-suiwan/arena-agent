@@ -51,7 +51,7 @@ export function validateTeams(teams,players) {
 function normalizedConfig(input={}, profile) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('config must be an object');
   const base=defaults(profile);
-  for (const key of Object.keys(input)) if (!Object.hasOwn(base,key)&&key!=='shrinkCenter') throw new Error('unknown config key: ' + key);
+  for (const key of Object.keys(input)) if (!Object.hasOwn(base,key)&&!['shrinkCenter','humanProtectionSeats'].includes(key)) throw new Error('unknown config key: ' + key);
   const c = {...base,...input};
   for (const [key, lo, hi] of [['cols',4,16],['rows',4,12],['maxTicks',1,36000],['pickupInterval',1,3600],
     ['shrinkAfterSeconds',0,120],['shrinkDurationSeconds',1,120]]) {
@@ -154,6 +154,13 @@ function initRound({ seed, config, players }, profile) {
   }
   const c = normalizedConfig(config,profile), rng = { value: seedValue(seed) };
   if (c.teams!==undefined) c.teams=validateTeams(c.teams,players);
+  if (Object.hasOwn(c,'humanProtectionSeats')) {
+    const seats=c.humanProtectionSeats;
+    if (!Array.isArray(seats)||seats.length<1||seats.length>3||
+        new Set(seats).size!==seats.length||seats.some(id=>!players.includes(id))||
+        players.length-seats.length<=2) throw new TypeError('human protection requires 1–3 occupied human seats and at least 3 bots');
+    c.humanProtectionSeats=players.filter(id=>seats.includes(id));
+  }
   const width = c.cols * CELL, height = c.rows * CELL;
   const walls = generateMaze(c.cols, c.rows, rng, LOOP_OPENING_CHANCE[c.mazeComplexity]);
   let spawns = [
@@ -174,7 +181,8 @@ function initRound({ seed, config, players }, profile) {
     tanks: players.map((id,i) => ({ id, ...spawns[i], alive: true, cooldown: 0, weapon:null, shield:false,
       weaponAmmo:0, weaponCharge:0, weaponGap:0, fragId:null, fireHeld:false, aimAngle:null, aimGuide:null })),
     bullets: [], pickups: [], mines:[], settleUntil:null, result: null,
-    pickupBlocks:[],shellLimit:profile.shellLimit
+    pickupBlocks:[],shellLimit:profile.shellLimit,
+    ...(c.humanProtectionSeats?{humanProtectionActive:true}:{})
   };
 }
 
@@ -300,6 +308,7 @@ function bounceVelocity(b, normals) {
 }
 
 const vulnerable=(s,t,ownerId)=>t.alive && !t.invulnerable &&
+  !(s.humanProtectionActive&&s.config.humanProtectionSeats.includes(t.id)&&!s.config.humanProtectionSeats.includes(ownerId)) &&
   (!s.teams||s.friendlyFire||ownerId===t.id||s.teams[t.id]!==s.teams[ownerId]);
 
 function moveTanks(s, actions, events) {
@@ -871,6 +880,12 @@ export function step(state, actions) {
     for(const sp of onDeath) shell(s,events,sp);
   }
   const alive=s.tanks.filter(t=>t.alive);
+  if (s.humanProtectionActive) {
+    const humanSeats=s.config.humanProtectionSeats;
+    // Simultaneous impacts use the same protection state. The HUD and next
+    // tick see the new count after all weapons and the zone have resolved.
+    s.humanProtectionActive=alive.filter(t=>!humanSeats.includes(t.id)).length>2;
+  }
   const survivorTeam=alive.length && s.teams && alive.every(t=>s.teams[t.id]===s.teams[alive[0].id])
     ?s.teams[alive[0].id]:null;
   if (alive.length===0) s.result={winner:null,reason:s.tanks.length===2?'double-knockout':'mutual-knockout'};

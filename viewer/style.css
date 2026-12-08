@@ -435,3 +435,6 @@ button, .file-label, input:not([type=file],[type=range]), select { border-radius
 #leaderboard th, #leaderboard td { padding: 8px; border-bottom: 1px solid var(--stroke); text-align: start; }
 .ranking-bot { overflow-wrap: anywhere; }
 .ranking-color { display: inline-block; width: .75em; height: .75em; margin-inline-end: .4em; border-radius: 50%; border: 1px solid #253544; }
+
+.score-life.is-protected { color: #315b99; }
+#human-protection-help { grid-column: 1 / -1; margin: 0; }

@@ -105,6 +105,10 @@
           <label class="shrink-setting">队伍友伤
             <input id="friendly-fire" type="checkbox">
           </label>
+          <label class="shrink-setting" title="至少 3 台 Bot 存活时，真人免受 Bot 的攻击；不影响缩圈或自伤。">
+            真人保护 <input id="human-protection" type="checkbox" aria-describedby="human-protection-help">
+          </label>
+          <p class="hint" id="human-protection-help">3 台及以上 Bot 存活时保护真人；剩 2 台即解除。缩圈、自伤照常。</p>
           <label class="shrink-setting">缩圈终点
             <select id="shrink-center">
               <option value="center" selected>地图中央</option>

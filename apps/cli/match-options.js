@@ -7,6 +7,7 @@ import {runMatch} from '../../core/match.js';
 import {LocalBot} from '../../runners/local-process/index.js';
 import {LAIKA_INSIGHT_POLICY,withLaikaInsight} from '../../games/tank-trouble/bots/laika-insight.js';
 import {isPlayerColor} from '../../viewer/player-color.js';
+import {gameForRate} from '../../games/tank-trouble/adapter/index.js';
 import {createMatchStandings} from './leaderboard.js';
 import {resolveTankRosterOptions} from './tank-options.js';
 
@@ -49,13 +50,19 @@ export async function makeMatch({game,root,base,seed,config={},maxTicks,timeoutM
   const custom=mode==='custom'?parseCustomSeats(roster,registry):null;
   if (custom) paths=custom.paths;
   const ids=custom?.ids ?? playersForMode(mode,paths);
-  if (game.id==='tank-trouble') {
-    config=resolveTankRosterOptions(config,ids.length);
-    if (mode==='human') config={...config,classicSolo:true};
-  }
-  if (maxTicks===undefined) maxTicks=game.matchTickLimit?.(config)??game.defaultMatchTicks??3600;
   const humanControls=custom?.humanControls;
   const humanIds=humanControls?Object.keys(humanControls):humansForMode(mode);
+  if (game.id==='tank-trouble') {
+    const {humanProtection,humanProtectionSeats:_derived,...options}=config;
+    config=resolveTankRosterOptions(options,ids.length);
+    if (mode==='human') config={...config,classicSolo:true};
+    // Only the roster, never the browser payload or a registered name, assigns the benefit.
+    if (humanProtection===true&&humanIds.length&&ids.length-humanIds.length>2) {
+      config={...config,humanProtectionSeats:ids.filter(id=>humanIds.includes(id))};
+      game=gameForRate(game.tickRate,{humanProtection:true});
+    }
+  }
+  if (maxTicks===undefined) maxTicks=game.matchTickLimit?.(config)??game.defaultMatchTicks??3600;
   const names={...playerNames};
   const plans = await Promise.all(ids.map(async id => {
     if (humanIds.includes(id)) {
@@ -90,7 +97,7 @@ export async function makeMatch({game,root,base,seed,config={},maxTicks,timeoutM
     const fallback=plan.human?id:id==='B'?'Laika（复刻）':'GPT-dots';
     return [id,{name:normalizePlayerName(names[id])??fallback,status:plan.human?'ready':'pending'}];
   }));
-  return {directory,matchId,startupSeats,async run({signal,onSeatReady,beforeStart,diagnostics}={}) {
+  return {directory,matchId,startupSeats,rulesVersion:game.version,async run({signal,onSeatReady,beforeStart,diagnostics}={}) {
     const seats = {}, localBots = {};
     try {
       const setupAt=diagnostics&&performance.now();

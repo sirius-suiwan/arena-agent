@@ -27,8 +27,8 @@ test('setting storage restores valid choices and handles reset, malformed data a
       getItem: () => raw, setItem: (_key, value) => { raw = value; }, removeItem: () => { raw = null; },
     }});
     assert.deepEqual(readSetup(), sanitizeSetup());
-    saveSetup({options: {mapSizeMode: 'manual', cols: 16, shrinkCenter: 'random'}, teams: {A: '3'}});
-    assert.deepEqual(readSetup().options, {mapSizeMode: 'manual', cols: 16, shrinkCenter: 'random'});
+    saveSetup({options: {mapSizeMode: 'manual', cols: 16, shrinkCenter: 'random', humanProtection: true}, teams: {A: '3'}});
+    assert.deepEqual(readSetup().options, {mapSizeMode: 'manual', cols: 16, shrinkCenter: 'random', humanProtection: true});
     assert.deepEqual(readSetup().teams, {A: '3'});
     clearSetup();
     assert.deepEqual(readSetup(), sanitizeSetup());

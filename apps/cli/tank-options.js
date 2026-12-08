@@ -18,7 +18,8 @@ const settings={
   rows:{value:9,valid:integer(4,12)},
   mapSizeMode:{valid:value=>mapModes.includes(value)},
   mazeComplexity:{value:'auto',valid:value=>['auto',...Object.keys(tuning.mazeLoopChance)].includes(value)},
-  friendlyFire:{value:false,valid:value=>typeof value==='boolean'}
+  friendlyFire:{value:false,valid:value=>typeof value==='boolean'},
+  humanProtection:{value:false,valid:value=>typeof value==='boolean'}
 };
 
 export function tankOptions(config={}) {
