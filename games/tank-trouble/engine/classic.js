@@ -1,5 +1,6 @@
 import {CLASSIC_DATA,CLASSIC_FRAME_RATE,classicProfile} from './profile.js';
 import {traceDeathRay,traceLaser} from './laser-geometry.js';
+import {indexRoundWalls,sweptWallCandidates} from './wall-index.js';
 import {accelerateMissile,homingWaypoint} from './missile-guidance.js';
 
 const CELL = 64, TANK_RADIUS = 12, BULLET_RADIUS = 3;
@@ -176,6 +177,7 @@ function initRound({ seed, config, players }, profile) {
       [spawns[i],spawns[j]]=[spawns[j],spawns[i]];
     }
   }
+  indexRoundWalls(walls,width,height,CELL);
   return {
     tick: 0, width, height, walls, config: c, rng: rng.value, nextBullet: 1, nextPickup: 1,nextMine:1,
     tanks: players.map((id,i) => ({ id, ...spawns[i], alive: true, cooldown: 0, weapon:null, shield:false,
@@ -252,7 +254,7 @@ function circleHit(x, y, dx, dy, cx, cy, r) {
 }
 
 // Swept circular shell against each zero-thickness segment expanded by its radius.
-function wallHit(x,y,dx,dy,walls,radius=BULLET_RADIUS) {
+export function wallHit(x,y,dx,dy,walls,radius=BULLET_RADIUS) {
   let best = null;
   function consider(t,nx,ny) {
     if (t < (radius===0?0:-EPS) || t > 1+EPS || dx*nx+dy*ny >= -EPS) return;
@@ -262,7 +264,7 @@ function wallHit(x,y,dx,dy,walls,radius=BULLET_RADIUS) {
       best.normals.push({nx,ny});
     }
   }
-  for (const w of walls) {
+  for (const w of sweptWallCandidates(walls,x,y,dx,dy,radius)) {
     if (w.x1 === w.x2 && Math.abs(dx) > EPS) {
       const nx = -Math.sign(dx), t = (w.x1+nx*radius-x)/dx;
       const yy = y+t*dy;
