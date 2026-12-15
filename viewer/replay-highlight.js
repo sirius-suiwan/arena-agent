@@ -7,24 +7,26 @@ export function indexLethalProjectiles(frames) {
   const rounds = new Map();
   const impacts = new Map();
   for (const [index, frame] of frames.entries()) {
-    const events = frame.events ?? [];
-    for (const event of events) {
-      if (event?.type !== 'destroyed' || event.bulletId == null) continue;
-      const key = roundKey(frame);
-      if (!rounds.has(key)) rounds.set(key, new Map());
-      const lethal = rounds.get(key);
-      const id = event.bulletId;
-      const hit = events.find(item => item?.type === 'hit' && item.bulletId === id &&
-        item.tankId === event.tankId && point(item));
-      const ownerId = event.ownerId;
-      if (!lethal.has(id)) lethal.set(id, {index, ownerId});
-      if (hit) {
-        if (!impacts.has(index)) impacts.set(index, []);
-        impacts.get(index).push({x:hit.x,y:hit.y,ownerId});
-      }
-    }
+    addLethalProjectileFrame({ rounds, impacts }, roundKey(frame), frame.events ?? [], index);
   }
   return {rounds, impacts};
+}
+
+export function addLethalProjectileFrame({rounds, impacts}, key, events, index) {
+  for (const event of events) {
+    if (event?.type !== 'destroyed' || event.bulletId == null) continue;
+    if (!rounds.has(key)) rounds.set(key, new Map());
+    const lethal = rounds.get(key);
+    const id = event.bulletId;
+    const hit = events.find(item => item?.type === 'hit' && item.bulletId === id &&
+      item.tankId === event.tankId && point(item));
+    const ownerId = event.ownerId;
+    if (!lethal.has(id)) lethal.set(id, {index, ownerId});
+    if (hit) {
+      if (!impacts.has(index)) impacts.set(index, []);
+      impacts.get(index).push({x:hit.x,y:hit.y,ownerId});
+    }
+  }
 }
 
 export function lethalProjectileRings(indexed, frame, index) {

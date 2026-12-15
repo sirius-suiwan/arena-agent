@@ -2,18 +2,20 @@ import { matchOptionDefinitions, validOption, tidyName, readSetup, saveSetup, cl
 import { renderers } from './renderers.js';
 import { isPlayerColor } from './player-color.js';
 import { emptyKillTotals, countKills, rankStandings } from './score-data.js';
-import { indexLethalProjectiles, lethalProjectileRings } from './replay-highlight.js';
-import { indexReplayRounds, roundIndexAtFrame, replayFrameAtTick, playbackTickAt, setPlaybackSpeed } from './replay-navigation.js';
+import { lethalProjectileRings } from './replay-highlight.js';
+import { roundIndexAtFrame, playbackTickAt, setPlaybackSpeed } from './replay-navigation.js';
+import { readReplay } from './replay-loader.js';
 import { matchMode, keyboardAction, keySeat, pointerAction, humanControls, humanHelp, pointerSeat, controlLabels } from './input.js';
 
 const byId = (id) => document.getElementById(id);
 const el = Object.fromEntries([
   'battle', 'mode-label', 'match-form', 'seed', 'match-seed', 'match-insight', 'simulation-rate', 'map-size-mode', 'map-size-preview', 'reset-setup', 'shrink-center', 'shrink-after', 'shrink-duration', 'round-limit', 'score-to-win', 'maze-cols', 'maze-rows', 'maze-complexity', 'friendly-fire', 'human-protection', 'team-mode', 'team-scoreboard', 'arena-zone', 'back-live', 'replay-file',
+  'replay-cold-status', 'replay-loading', 'replay-load-progress', 'replay-load-label', 'replay-load-cancel',
   'status', 'error', 'frame-label', 'time-label', 'human-help', 'timeline-panel',
   'match-id', 'match-id-value', 'match-id-copy',
   'match-controls', 'stop-match', 'play-replay', 'stop-replay', 'details', 'menu', 'stage', 'return-menu', 'continue-match',
   'scoreboard', 'kill-board', 'arena-round-mode', 'arena-round', 'arena-round-target', 'round-label', 'round-notice', 'canvas-wrap',
-  'kill-panel', 'kill-markers', 'kill-status', 'readiness-warning',
+  'kill-panel', 'kill-markers', 'kill-status', 'kill-marker-caption', 'readiness-warning',
   'live-clock','arena-alive','live-summary','menu-hero','setup-view','menu-start','open-setup','close-setup','setup-inspection','menu-replay','hero-tank-a','hero-tank-b',
   'startup-panel','startup-title','startup-count','startup-progress','startup-seats','startup-seconds','startup-cancel',
   'custom-seat-list', 'custom-seat-status', 'custom-start', 'open-leaderboard', 'leaderboard', 'leaderboard-status', 'leaderboard-rows',
@@ -28,6 +30,12 @@ let replay = null;
 let selectedKill = null;
 let markerSource = null;
 let markerButtons = new Map();
+let killRows = [];
+let markerFirst = -1;
+let previousKill = null;
+let replayImport = null;
+let activeReplayRound = null;
+let pendingReplaySeek = null;
 let frameIndex = 0;
 let replaySpeed = 1;
 let playback = null;
@@ -80,7 +88,6 @@ let menuVisible = true;
 let streamOpen = false;
 let drawPending = false;
 let eventRowsDirty = true;
-let importSequence = 0;
 let inputEpoch = 0;
 let scoreKey = '';
 let railOrderKey = '';
@@ -158,16 +165,17 @@ function renderEvents(match, isReplay) {
   if (!eventRowsDirty) return;
   eventRowsDirty = false;
   const limit = 100;
+  const events = isReplay ? activeReplayRound?.data.events ?? [] : match.events;
   const first = isReplay
-    ? nearestEventIndex(match.events, frameIndex, limit) : Math.max(0, match.events.length - limit);
-  const last = Math.min(match.events.length, first + limit);
+    ? nearestEventIndex(events, frameIndex, limit) : Math.max(0, events.length - limit);
+  const last = Math.min(events.length, first + limit);
   el['event-count'].textContent = `${match.totalEvents} 条`;
   el['event-hint'].textContent = isReplay
-    ? `显示时间轴附近的 ${last - first} 条事件，选择一条即可跳转。`
+    ? `显示本局时间轴附近的 ${last - first} 条事件，选择一条即可跳转。`
     : `显示最近的 ${last - first} 条裁判事件。`;
   const formatEvent = rendererFor(match.manifest)?.formatEvent ?? ((event) => event.type || '事件');
   const items = document.createDocumentFragment();
-  for (const row of match.events.slice(first, last)) {
+  for (const row of events.slice(first, last)) {
     const li = document.createElement('li');
     const entry = document.createElement(isReplay ? 'button' : 'span');
     if (isReplay) {
@@ -195,13 +203,19 @@ function renderEvents(match, isReplay) {
 function renderKillMarkers() {
   const panel = el['kill-panel'];
   if (!replay) { panel.hidden = true; return; }
-  if (markerSource !== replay) {
-    markerSource = replay;
+  if (markerSource !== activeReplayRound?.data) {
+    markerSource = activeReplayRound?.data;
+    killRows = markerSource?.kills ?? [];
+    markerFirst = -1;
+  }
+  const limit = 80;
+  const first = nearestEventIndex(killRows, frameIndex, limit);
+  if (first !== markerFirst) {
+    markerFirst = first;
     markerButtons = new Map();
     const items = document.createDocumentFragment();
-    for (const row of replay.events) {
+    for (const row of killRows.slice(first, first+limit)) {
       const event = row.event;
-      if (event.type !== 'destroyed') continue;
       const item = document.createElement('li');
       const button = document.createElement('button');
       button.type = 'button';
@@ -209,6 +223,7 @@ function renderKillMarkers() {
       const victim = playerLabel(replay.manifest, event.tankId ?? '？');
       const owner = ownerId == null ? '？' : playerLabel(replay.manifest, ownerId);
       button.textContent = `#${row.tick} ${owner} → ${victim}`;
+      button.setAttribute('aria-pressed', 'false');
       button.addEventListener('click', () => { stopPlayback(); seek(row.index, row); });
       markerButtons.set(row, button);
       item.append(button);
@@ -217,9 +232,12 @@ function renderKillMarkers() {
     el['kill-markers'].replaceChildren(items);
   }
   panel.hidden = markerButtons.size === 0;
-  for (const [row, button] of markerButtons) {
-    button.setAttribute('aria-pressed', String(row === selectedKill?.row));
-  }
+  setText(el['kill-marker-caption'], killRows.length > limit
+    ? `显示当前位置附近的 ${limit} 条击毁（本局共 ${killRows.length} 条）`
+    : '点击击毁标记跳到命中帧；小圆圈跟随致命子弹。');
+  markerButtons.get(previousKill)?.setAttribute('aria-pressed', 'false');
+  previousKill = selectedKill?.row;
+  markerButtons.get(previousKill)?.setAttribute('aria-pressed', 'true');
   const status = el['kill-status'];
   status.hidden = !selectedKill;
   if (selectedKill) {
@@ -233,23 +251,26 @@ function nearestEventIndex(events, index, limit) {
   let lo = 0;
   let hi = events.length;
   while (lo < hi) {
-    const middle = (lo + hi) >>> 1;
+    const middle = lo + Math.floor((hi - lo) / 2);
     if (events[middle].index < index) lo = middle + 1;
     else hi = middle;
   }
   return Math.max(0, Math.min(lo - Math.floor(limit / 2), events.length - limit));
 }
 
-function effectsAt(frames, index, manifestRate) {
+function effectsAt(match, index) {
   const effects = [];
-  const now = tickOf(frames[index]);
-  const round = frames[index].state?.round;
-  const rate = recordedTickRate(manifestRate);
-  for (let i = index; i >= 0 && now - tickOf(frames[i]) < EFFECT_MAX_AGE_SECONDS * rate; i--) {
-    if (frames[i].state?.round !== round) break;
-    // Visual effects use 1/60-second units, independently of simulation rate.
-    const age = (now - tickOf(frames[i])) * EFFECT_BASE_TICK_RATE / rate;
-    for (const event of frames[i].events) {
+  const isReplay = match === replay;
+  const frames = match.frames;
+  const now = isReplay ? index : tickOf(frames[index]);
+  const rate = recordedTickRate(match.manifest?.tickRate);
+  const round = isReplay ? match.rounds[roundIndexAtFrame(match.rounds,index)] : null;
+  const first = round?.start ?? 0;
+  for (let i = index; i >= first; i--) {
+    const age = (now - (isReplay ? i : tickOf(frames[i]))) * EFFECT_BASE_TICK_RATE / rate;
+    if (age >= EFFECT_MAX_AGE_SECONDS * EFFECT_BASE_TICK_RATE ||
+        (!isReplay && frames[i].state?.round !== frames[index].state?.round)) break;
+    for (const event of isReplay ? activeReplayRound.data.eventsAt(i) : frames[i].events) {
       if (age < 10 || event.type === 'pickup' || event.type === 'pickup-blocked' ||
           event.type === 'laser-path' && age < event.fadeTicks * EFFECT_BASE_TICK_RATE / rate ||
           event.type === 'shell-expired' && event.kind === 'shrapnel' && event.reason === 'wall') effects.push({ event, age });
@@ -425,7 +446,7 @@ function renderScoreboard(match, state, renderer, kills = {}) {
   setText(el['arena-round-target'], target);
   el['round-label'].textContent = `第 ${round} 局 · ${target}`;
   const notice = el['round-notice'];
-  if (match.done && match.result?.reason === 'stopped' && (!replay || frameIndex === match.frames.length - 1)) {
+  if (match.done && match.result?.reason === 'stopped' && (!replay || frameIndex === match.ticks)) {
     notice.hidden = false;
     notice.textContent = '已停止';
   } else if (state?.phase === 'intermission') {
@@ -435,7 +456,7 @@ function renderScoreboard(match, state, renderer, kills = {}) {
   } else if (state?.phase === 'finished' && state.result) {
     notice.hidden = false;
     notice.textContent = outcome(state.result, match.manifest);
-  } else if (match.done && match.result && (!replay || frameIndex === match.frames.length - 1)) {
+  } else if (match.done && match.result && (!replay || frameIndex === match.ticks)) {
     notice.hidden = false;
     notice.textContent = outcome(match.result, match.manifest);
   } else notice.hidden = true;
@@ -496,7 +517,7 @@ function render() {
   drawPending = false;
   const match = replay ?? (starting || startupDismissed() ? loadingMatch : live);
   const current = replay ? frameIndex : match.frames.length - 1;
-  const record = match.frames[current];
+  const record = replay ? (!menuVisible ? activeReplayRound?.data.frame(current) : null) : match.frames[current];
   const hasFrames = Boolean(record?.state);
   const matchActive = Boolean(live.manifest) && !live.done;
   const mode = matchMode(live.manifest?.mode);
@@ -543,8 +564,8 @@ function render() {
   const startupMatchId = startAttempt?.matchId;
   const stoppableMatchId = startupMatchId ?? (matchActive ? live.manifest.matchId : null);
   const canStopLive = !menuVisible && !replay && typeof stoppableMatchId === 'string';
-  const canPlayReplay = !menuVisible && replay?.frames.length > 1;
-  const canStopReplay = canPlayReplay && (Boolean(playback) || frameIndex > 0);
+  const canPlayReplay = !menuVisible && replay?.ticks > 0;
+  const canStopReplay = canPlayReplay && (Boolean(playback || pendingReplaySeek) || frameIndex > 0);
   const stopping = Boolean(stopRequest && stopRequest.matchId === stoppableMatchId);
   el['match-controls'].hidden = !canStopLive && !canPlayReplay;
   el['stop-match'].hidden = !canStopLive;
@@ -552,8 +573,8 @@ function render() {
   el['stop-match'].textContent = startupMatchId ? (stopping ? '正在取消…' : '取消启动')
     : stopping ? '停止中…' : '停止对局';
   el['play-replay'].hidden = !canPlayReplay;
-  el['play-replay'].disabled = Boolean(playback);
-  el['play-replay'].textContent = frameIndex === replay?.frames.length - 1 ? '重播' : '播放回放';
+  el['play-replay'].disabled = Boolean(playback || pendingReplaySeek);
+  el['play-replay'].textContent = frameIndex === replay?.ticks ? '重播' : '播放回放';
   el['stop-replay'].hidden = !canStopReplay;
   const readiness = match.readiness;
   const unavailable = readiness && match.manifest?.players?.flatMap(id => {
@@ -605,8 +626,8 @@ function render() {
         mode: match.manifest?.mode,
         teams: teamsFor(match.manifest, record.state),
         playerColors: match.manifest?.playerColors,
-        effects: effectsAt(match.frames, current, match.manifest?.tickRate),
-        lethalRings: replay ? lethalProjectileRings(replay.lethalIndex, record, current) : [],
+        effects: effectsAt(match, current),
+        lethalRings: replay ? lethalProjectileRings(activeReplayRound?.data.lethalIndex, record, current) : [],
       });
       paintedRecord = record;
     }
@@ -656,9 +677,8 @@ function renderReplayControls(match) {
   setText(el['replay-round-count'], `局 / 共 ${lastRound} 局`);
   el['prev-round'].disabled = current === 0;
   el['next-round'].disabled = current === rounds.length - 1;
-  const firstTick = tickOf(match.frames[start]);
-  const localTick = tickOf(match.frames[frameIndex]) - firstTick;
-  const endTick = tickOf(match.frames[end]) - firstTick;
+  const localTick = frameIndex - start;
+  const endTick = end - start;
   const rate = recordedTickRate(match.manifest.tickRate);
   const time = tick => `${(tick / rate).toFixed(2)} 秒`;
   const position = `${time(localTick)} / ${time(endTick)}`;
@@ -666,9 +686,9 @@ function renderReplayControls(match) {
   el.timeline.value = String(frameIndex - start);
   el.timeline.disabled = start === end;
   el.timeline.setAttribute('aria-valuetext', `第 ${round} 局，${position}`);
-  setText(el['replay-position'], position);
+  setText(el['replay-position'], `第 ${round} 局 · ${position}`);
   el.prev.disabled = frameIndex === 0;
-  el.next.disabled = frameIndex >= match.frames.length - 1;
+  el.next.disabled = frameIndex >= match.ticks;
 }
 
 function jumpToRound(index) {
@@ -679,35 +699,85 @@ function jumpToRound(index) {
   seek(round.start);
 }
 
-function seek(index, killRow = null) {
-  if (!replay) return;
-  frameIndex = Math.max(0, Math.min(replay.frames.length - 1, index));
-  selectedKill = killRow ? { row: killRow } : null;
-  queueDraw(true);
+function replayRoundFor(index) {
+  return replay.rounds[roundIndexAtFrame(replay.rounds,index)].round;
+}
+
+function prefetchReplayRound(number) {
+  if (number >= replay.rounds.at(-1).round) return;
+  void replay.cache.read(number+1).catch(()=>{}); // A user seek can retry and report errors.
+}
+
+function showColdSeek(number) {
+  el['replay-cold-status'].hidden = number == null;
+  setText(el['replay-cold-status'], number == null ? '' : `正在读取第 ${number} 局…`);
+}
+
+function seek(index, killRow = null, resume = false) {
+  if (!replay) return true;
+  const match=replay;
+  index=Math.max(0,Math.min(match.ticks,index));
+  const number=replayRoundFor(index);
+  const previous=activeReplayRound?.number;
+  const commit=data=>{
+    activeReplayRound={number,data};
+    frameIndex=index;
+    selectedKill=killRow ? {row:killRow} : null;
+    if (number!==previous) prefetchReplayRound(number);
+    queueDraw(true);
+  };
+  const hot=number===previous ? activeReplayRound.data : match.cache.peek(number);
+  if (hot) {
+    pendingReplaySeek=null;
+    showColdSeek(null);
+    commit(hot);
+    return true;
+  }
+  const request={};
+  pendingReplaySeek=request;
+  showColdSeek(number);
+  queueDraw();
+  void match.cache.read(number).then(data=>{
+    if (pendingReplaySeek!==request || replay!==match) return;
+    pendingReplaySeek=null;
+    showColdSeek(null);
+    commit(data);
+    if (resume && index<match.ticks) play(false);
+  }).catch(error=>{
+    if (pendingReplaySeek!==request || replay!==match) return;
+    pendingReplaySeek=null;
+    showColdSeek(null);
+    setError(`读取第 ${number} 局失败：${error.message}`);
+    queueDraw();
+  });
+  return false;
 }
 
 function stopPlayback() {
   if (playback) cancelAnimationFrame(playback.request);
   playback = null;
+  pendingReplaySeek = null;
+  showColdSeek(null);
   queueDraw();
 }
 
-function play() {
-  if (!replay || replay.frames.length < 2) return;
-  if (playback) return;
-  if (frameIndex === replay.frames.length - 1) seek(0);
+function play(rewind = true) {
+  if (!replay || replay.ticks<1 || playback || pendingReplaySeek) return;
+  if (rewind && frameIndex===replay.ticks && !seek(0,null,true)) return;
   selectedKill = null;
-  playback = { request: 0, startMs: performance.now(), startTick: tickOf(replay.frames[frameIndex]),
+  playback = { request: 0, startMs: performance.now(), startTick: frameIndex,
     rate: recordedTickRate(replay.manifest.tickRate), speed: replaySpeed };
-  const nextFrame = (now) => {
+  const nextFrame = now => {
     if (!playback || !replay) return;
-    const targetTick = playbackTickAt(playback, now);
-    const index = replayFrameAtTick(replay.frames, targetTick, frameIndex);
-    if (index !== frameIndex) seek(index);
-    if (index + 1 === replay.frames.length) return stopPlayback();
-    playback.request = requestAnimationFrame(nextFrame);
+    const index = Math.min(replay.ticks, Math.max(frameIndex,Math.floor(playbackTickAt(playback,now))));
+    if (index!==frameIndex && !seek(index,null,true)) {
+      playback=null;
+      return;
+    }
+    if (index===replay.ticks) return stopPlayback();
+    playback.request=requestAnimationFrame(nextFrame);
   };
-  playback.request = requestAnimationFrame(nextFrame);
+  playback.request=requestAnimationFrame(nextFrame);
   queueDraw();
 }
 
@@ -920,7 +990,7 @@ el['startup-cancel'].addEventListener('click', () => {
     queueDraw(true);
   } else el['stop-match'].click();
 });
-el['play-replay'].addEventListener('click', play);
+el['play-replay'].addEventListener('click', () => play());
 el['stop-replay'].addEventListener('click', () => {
   if (!replay) return;
   stopPlayback();
@@ -1319,11 +1389,12 @@ el['match-form'].addEventListener('submit', async (event) => {
   const overrides = { mapSizeMode };
   for (const option of matchOptions) {
     const dimension = ['cols', 'rows'].includes(option.key);
-    if (dimension && mapSizeMode === 'auto') continue;
+    if (dimension && mapSizeMode === 'auto' || option.key === 'scoreToWin' && Number(el['round-limit'].value) > 0) continue;
     const value = optionValue(option);
     if (!validOption(value, option)) {
       return setError(option.values ? `请选择有效的${option.label}。`
-        : `${option.label}必须是 ${option.min}–${option.max} 的整数。`);
+        : option.max == null ? `${option.label}必须是非负整数。`
+          : `${option.label}必须是 ${option.min}–${option.max} 的整数。`);
     }
     if (dimension || option.key === 'mazeComplexity' || value !== (option.serverDefault ?? option.initial) || Object.hasOwn(setup.options, option.key)) {
       overrides[option.key] = value;
@@ -1346,9 +1417,9 @@ el['match-form'].addEventListener('submit', async (event) => {
     }
     if (name) playerNames[id] = name;
   }
-  importSequence++;
+  cancelReplayImport();
   stopPlayback();
-  replay = null;
+  clearReplay();
   selectedKill = null;
   menuVisible = false;
   starting = true;
@@ -1383,96 +1454,98 @@ function rendererFor(manifest) {
   return Object.hasOwn(renderers, game) ? renderers[game] : null;
 }
 
-async function readReplay(file, stillCurrent) {
-  if (typeof DecompressionStream !== 'function') throw new Error('当前浏览器不支持 gzip 回放，请使用新版浏览器。');
-  const [{ createReplayReconstructor, parseReplayLine, MAX_REPLAY_LINE }, { gamesByVersion }] = await Promise.all([
-    import('/replay/reconstruct.js'),
-    import('/games/tank-trouble/adapter/index.js'),
-  ]);
-  if (!stillCurrent()) return null;
-  const reconstruct = createReplayReconstructor((manifest) => {
-    if (manifest?.game !== 'tank-trouble') return null;
-    return gamesByVersion[manifest.game+'@'+manifest.rulesVersion];
-  }, { mode: 'playback' });
-  const candidate = blank();
-  const reader = file.stream()
-    .pipeThrough(new DecompressionStream('gzip'))
-    .pipeThrough(new TextDecoderStream('utf-8', { fatal: true })).getReader();
-  let pending = '';
-  let number = 0;
-  const parseLine = (line) => {
-    number++;
-    if (line.length > MAX_REPLAY_LINE) throw new Error(`第 ${number} 行过长。`);
-    if (!line.trim()) return;
-    try {
-      const row = parseReplayLine(line);
-      const view = reconstruct.push(row);
-      if (row.type === 'start') candidate.manifest = row.manifest;
-      if (row.type === 'start' || row.type === 'tick') appendTick(candidate, view);
-    } catch (error) {
-      throw new Error(`第 ${number} 行：${error.message}`);
-    }
-  };
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (!stillCurrent()) return null;
-      if (done) break;
-      const lines = (pending + value).split('\n');
-      pending = lines.pop();
-      if (pending.length > MAX_REPLAY_LINE) throw new Error(`第 ${number + 1} 行过长。`);
-      for (const line of lines) {
-        parseLine(line);
-        if (number % 200 === 0) {
-          // Keep navigation and a replacement import responsive while reconstructing long matches.
-          await new Promise((resolve) => setTimeout(resolve, 0));
-          if (!stillCurrent()) return null;
-        }
-      }
-    }
-    if (pending) parseLine(pending);
-    candidate.result = reconstruct.finish().result;
-    candidate.done = true;
-    return candidate;
-  } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
-  }
+function clearReplay() {
+  replay?.cache.close();
+  replay = markerSource = paintedRecord = null;
+  activeReplayRound = pendingReplaySeek = null;
+  showColdSeek(null);
+  selectedKill = previousKill = null;
+  killRows = [];
+  markerButtons.clear();
+  el['kill-markers'].replaceChildren();
 }
+
+function cancelReplayImport() {
+  const active = replayImport;
+  if (!active) return false;
+  replayImport = null;
+  active.abort();
+  el['replay-loading'].hidden = true;
+  return true;
+}
+
+el['replay-load-cancel'].addEventListener('click', () => {
+  if (!cancelReplayImport()) return;
+  if (replay) setStatus('已取消读取，继续显示上一份回放。');
+  else liveStatus();
+});
 
 el['replay-file'].addEventListener('change', async () => {
   const file = el['replay-file'].files?.[0];
   el['replay-file'].value = '';
   if (!file) return;
-  const importId = ++importSequence;
+  cancelReplayImport();
+  const attempt = new AbortController();
+  replayImport = attempt;
   stopPlayback();
   releaseInput();
+  el['replay-loading'].hidden = false;
+  el['replay-load-progress'].removeAttribute('value');
+  setText(el['replay-load-label'], '正在打开录像…');
   setStatus('正在读取回放…');
   setError('');
   try {
-    const candidate = await readReplay(file, () => importId === importSequence);
-    if (!candidate || importId !== importSequence) return;
-    candidate.rounds = indexReplayRounds(candidate.frames);
-    el['replay-round'].value = String(candidate.rounds[0].round);
-    candidate.lethalIndex = indexLethalProjectiles(candidate.frames);
+    const [reconstruct, { gamesByVersion }] = await Promise.all([
+      import('/replay/reconstruct.js'), import('/games/tank-trouble/adapter/index.js'),
+    ]);
+    const candidate = await readReplay(file, {
+      ...reconstruct,
+      resolveGame: manifest => manifest?.game === 'tank-trouble' ? gamesByVersion[manifest.game+'@'+manifest.rulesVersion] : null,
+      signal: attempt.signal,
+      progress: ({ bytes, total, ticks, round }) => {
+        if (replayImport !== attempt) return;
+        const percent = total ? Math.min(99, Math.floor(100 * bytes / total)) : 0;
+        el['replay-load-progress'].value = percent;
+        const position = `${round ? `第 ${round} 局 · ` : ''}已处理 ${ticks.toLocaleString()} tick`;
+        setText(el['replay-load-label'], bytes >= total
+          ? `已读完文件，正在建立索引 · ${position}`
+          : `正在读取录像 · ${percent}% · ${position}`);
+      },
+    });
+    if (replayImport !== attempt) { candidate.cache.close(); return; }
+    clearReplay();
     replay = candidate;
+    seek(0);
+    el['replay-round'].value = String(candidate.rounds[0].round);
     selectedKill = null;
     menuVisible = false;
     frameIndex = 0;
     setStatus(`回放：${outcome(candidate.result, candidate.manifest)}。`);
     queueDraw(true);
   } catch (error) {
-    if (importId !== importSequence) return;
+    if (replayImport !== attempt) return;
     setError(`打开回放失败：${error.message}`);
     if (replay) setStatus('继续显示上一份回放。');
     else liveStatus();
+  } finally {
+    if (replayImport === attempt) {
+      replayImport = null;
+      el['replay-loading'].hidden = true;
+    }
+  }
+});
+
+window.addEventListener('pagehide', event => {
+  if (!event.persisted) {
+    cancelReplayImport();
+    replay?.cache.close();
   }
 });
 
 el['back-live'].addEventListener('click', () => {
-  importSequence++;
+  cancelReplayImport();
   stopPlayback();
-  replay = null;
+  clearReplay();
   selectedKill = null;
   menuVisible = !live.manifest;
   setError('');

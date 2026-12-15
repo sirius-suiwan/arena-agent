@@ -23,6 +23,12 @@
       </div>
     </header>
 
+    <section id="replay-loading" class="replay-loading" aria-label="录像加载进度" hidden>
+      <label id="replay-load-label" for="replay-load-progress">正在打开录像…</label>
+      <progress id="replay-load-progress" max="100"></progress>
+      <button id="replay-load-cancel" type="button">取消加载</button>
+    </section>
+
     <section id="menu" class="game-menu" aria-labelledby="game-title">
       <div id="menu-hero" class="menu-hero">
         <div class="menu-content">
@@ -223,6 +229,7 @@
         <label for="timeline">本局进度</label>
         <span id="replay-position"></span>
       </div>
+      <p id="replay-cold-status" role="status" class="hint" hidden></p>
       <input id="timeline" type="range" min="0" max="0" value="0">
       <div class="transport">
         <button id="prev" type="button">上一帧</button>
@@ -263,7 +270,7 @@
           </div>
         </section>
         <div id="kill-panel" class="kill-panel" hidden>
-          <p class="hint">击毁标记（点击跳到命中帧；回放用小圆圈自动标示致命子弹）</p>
+          <p id="kill-marker-caption" class="hint"></p>
           <ol id="kill-markers" aria-label="回放中的击毁标记"></ol>
           <p id="kill-status" class="hint" role="status" hidden></p>
         </div>

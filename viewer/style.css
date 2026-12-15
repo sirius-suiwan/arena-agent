@@ -447,3 +447,10 @@ button, .file-label, input:not([type=file],[type=range]), select { border-radius
 
 .score-life.is-protected { color: #315b99; }
 #human-protection-help { grid-column: 1 / -1; margin: 0; }
+
+.replay-loading:not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  padding: 10px; background: #f1f1f1; border: 1px solid #bcbcbc;
+}
+.replay-loading label { flex-basis: 100%; }
+.replay-loading progress { flex: 1; min-width: 100px; accent-color: #505050; }
