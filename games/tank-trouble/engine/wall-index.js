@@ -1,3 +1,5 @@
+import {cacheCanonicalStaticArray} from '../../../protocol/game/match-format.js';
+
 // Derived data keyed by the immutable round layout. Not part of state,
 // observations, or replay hashes. Ad hoc/mutable test geometry stays linear.
 const indexes = new WeakMap();
@@ -7,6 +9,7 @@ const EPS = 1e-7;
 export function indexRoundWalls(walls, width, height, cell) {
   for (const wall of walls) Object.freeze(wall);
   Object.freeze(walls);
+  cacheCanonicalStaticArray(walls);
   const cols=Math.ceil(width/cell),rows=Math.ceil(height/cell);
   const col=x=>Math.max(0,Math.min(cols-1,Math.floor(x/cell)));
   const row=y=>Math.max(0,Math.min(rows-1,Math.floor(y/cell)));
