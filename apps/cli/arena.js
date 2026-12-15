@@ -35,7 +35,7 @@ try {
   });
   if (values.tick!==undefined && command!=='report') throw new Error('--tick is supported by report');
   const overrides=Object.fromEntries([['cols','cols'],['rows','rows'],['shrinkAfterSeconds','shrink-after'],
-    ['shrinkDurationSeconds','shrink-duration'],['roundLimit','round-limit'],['simulationRate','simulation-rate']]
+    ['shrinkDurationSeconds','shrink-duration'],['roundLimit','round-limit'],['scoreToWin','score-to-win'],['simulationRate','simulation-rate']]
     .filter(([,flag])=>values[flag]!==undefined).map(([key,flag])=>[key,integer(values[flag])]));
   if (values['shrink-center']!==undefined) overrides.shrinkCenter=values['shrink-center'];
   if (values['maze-complexity']!==undefined) overrides.mazeComplexity=values['maze-complexity'];
@@ -45,7 +45,6 @@ try {
   }
   const {simulationRate=game.tickRate,...config}=applyTankOptions({},overrides);
   const selectedGame=gameForRate(simulationRate);
-  if (values['score-to-win']!==undefined) config.scoreToWin=integer(values['score-to-win']);
   if (values.teams!==undefined && command!=='run') throw new Error('--teams is supported by run; use the custom lobby for live teams');
   if (values['shell-speed']!==undefined) {
     const speed=Number(values['shell-speed']);
@@ -93,7 +92,7 @@ try {
     if (positionals.length) throw new Error('serve does not accept positional arguments');
     await serve({game:selectedGame,selectGame:gameForRate,root,config,base:resolve(values.out ?? 'runs'),port:integer(values.port) ?? 8765});
   } else if (!command || command === 'help') {
-    console.log('node apps/cli/arena.js run [--bot-a <id-or-path> ... --bot-h <id-or-path>] | verify <match.jsonl.gz> | report <match.jsonl.gz> [--tick <n>] | serve\nrun and serve: --simulation-rate <25|30|60> --shrink-after <0–120> --shrink-duration <1–120> --shrink-center <center|random> --round-limit <nonnegative integer> --cols <4–16> --rows <4–12> --maze-complexity <auto|open|classic|dense> --friendly-fire <on|off>\nrun only: --seed <integer> (random if omitted), --teams \'{"A":"1","B":"2"}\'');
+    console.log('node apps/cli/arena.js run [--bot-a <id-or-path> ... --bot-h <id-or-path>] | verify <match.jsonl.gz> | report <match.jsonl.gz> [--tick <n>] | serve\nrun and serve: --simulation-rate <25|30|60> --shrink-after <0–120> --shrink-duration <1–120> --shrink-center <center|random> --round-limit <nonnegative integer> --score-to-win <1–10> --cols <4–16> --rows <4–12> --maze-complexity <auto|open|classic|dense> --friendly-fire <on|off>\nrun only: --seed <integer> (random if omitted), --teams \'{"A":"1","B":"2"}\'');
   } else {
     throw new Error(`unknown command: ${command}`);
   }

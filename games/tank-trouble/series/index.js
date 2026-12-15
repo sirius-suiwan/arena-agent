@@ -43,13 +43,17 @@ export function withClassicSeries(roundGame,{
   return Object.freeze({
     ...roundGame,
     defaultMatchTicks,
-    matchTickLimit(config={}) {
-      const {roundLimit,roundConfig}=seriesSettings(config);
-      if (!roundLimit) return roundGame.matchTickLimit?.(roundConfig)??defaultMatchTicks;
+    matchTickLimit(config={},seatCount=8) {
+      const {roundLimit,scoreToWin,roundConfig}=seriesSettings(config);
+      if (!roundLimit && scoreToWin<=DEFAULT_SCORE) return roundGame.matchTickLimit?.(roundConfig)??defaultMatchTicks;
       const max=roundGame.roundTickLimit?.(roundConfig)??roundConfig.maxTicks??3600;
+      const competitors=roundConfig.teams ? new Set(Object.values(roundConfig.teams)).size : seatCount;
+      // A high score target must have room for more than the old default clock's
+      // three rounds. Include one draw slot for each potentially decisive round.
+      const plannedRounds=roundLimit || 2*((scoreToWin-1)*competitors+1);
       // A sole survivor can use the whole settlement period before scoring.
       // Only interrupted (non-final) rounds incur an intermission.
-      const ticks=roundLimit*(max+settlementTicks)+(roundLimit-1)*breakTicks;
+      const ticks=plannedRounds*(max+settlementTicks)+(plannedRounds-1)*breakTicks;
       if (!Number.isSafeInteger(ticks)) throw new Error('roundLimit is too large for the match tick counter');
       return ticks;
     },

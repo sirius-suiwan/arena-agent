@@ -13,6 +13,7 @@ const settings={
   shrinkAfterSeconds:{value:40,valid:integer(0,120)},
   shrinkCenter:{value:'center',valid:value=>['center','random'].includes(value)},
   shrinkDurationSeconds:{value:15,valid:integer(1,120)},
+  scoreToWin:{value:3,valid:integer(1,10)},
   roundLimit:{value:0,valid:value=>Number.isSafeInteger(value)&&value>=0},
   cols:{value:12,valid:integer(4,16)},
   rows:{value:9,valid:integer(4,12)},

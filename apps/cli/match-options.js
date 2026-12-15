@@ -62,7 +62,7 @@ export async function makeMatch({game,root,base,seed,config={},maxTicks,timeoutM
       game=gameForRate(game.tickRate,{humanProtection:true});
     }
   }
-  if (maxTicks===undefined) maxTicks=game.matchTickLimit?.(config)??game.defaultMatchTicks??3600;
+  if (maxTicks===undefined) maxTicks=game.matchTickLimit?.(config,ids.length)??game.defaultMatchTicks??3600;
   const names={...playerNames};
   const plans = await Promise.all(ids.map(async id => {
     if (humanIds.includes(id)) {

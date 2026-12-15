@@ -114,3 +114,18 @@ test('a fixed series can play beyond round 20 and finishes at the configured cou
     }else assert.deepEqual(next.result,{winner:'B',reason:'round-limit',scores:{A:0,B:25}});
   }
 });
+
+test('higher score targets get a larger clock budget without changing fixed rounds',()=>{
+  const config={scoreToWin:10,maxTicks:100};
+  assert.equal(series.matchTickLimit(config,8),146*280+145*60);
+  assert.equal(series.matchTickLimit({...config,teams:{A:'1',B:'1',C:'2',D:'2'}},4),38*280+37*60);
+  assert.equal(series.matchTickLimit({...config,roundLimit:2},8),2*280+60);
+  let state=series.init({seed:7,config,players:['A','B']});
+  for(let score=1;score<=10;score++){
+    const next=series.step(state,{winner:'A'});
+    if(score<10){
+      assert.equal(next.result,null);
+      state=nextRound(series,next.state).state;
+    }else assert.deepEqual(next.result,{winner:'A',reason:'score-target',scores:{A:10,B:0}});
+  }
+});

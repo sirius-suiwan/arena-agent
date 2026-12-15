@@ -8,7 +8,7 @@ import { matchMode, keyboardAction, keySeat, pointerAction, humanControls, human
 
 const byId = (id) => document.getElementById(id);
 const el = Object.fromEntries([
-  'battle', 'mode-label', 'match-form', 'seed', 'match-seed', 'match-insight', 'simulation-rate', 'map-size-mode', 'map-size-preview', 'reset-setup', 'shrink-center', 'shrink-after', 'shrink-duration', 'round-limit', 'maze-cols', 'maze-rows', 'maze-complexity', 'friendly-fire', 'human-protection', 'team-mode', 'team-scoreboard', 'arena-zone', 'back-live', 'replay-file',
+  'battle', 'mode-label', 'match-form', 'seed', 'match-seed', 'match-insight', 'simulation-rate', 'map-size-mode', 'map-size-preview', 'reset-setup', 'shrink-center', 'shrink-after', 'shrink-duration', 'round-limit', 'score-to-win', 'maze-cols', 'maze-rows', 'maze-complexity', 'friendly-fire', 'human-protection', 'team-mode', 'team-scoreboard', 'arena-zone', 'back-live', 'replay-file',
   'status', 'error', 'frame-label', 'time-label', 'human-help', 'timeline-panel',
   'match-id', 'match-id-value', 'match-id-copy',
   'match-controls', 'stop-match', 'play-replay', 'stop-replay', 'details', 'menu', 'stage', 'return-menu', 'continue-match',
@@ -579,7 +579,8 @@ function render() {
     el['menu-start'].disabled = el['custom-start'].disabled = starting || matchActive || Boolean(customError);
     const autoMap = el['map-size-mode'].value === 'auto';
     for (const option of matchOptions) el[option.id].disabled = starting || matchActive
-      || (autoMap && ['cols', 'rows'].includes(option.key));
+      || (autoMap && ['cols', 'rows'].includes(option.key))
+      || (option.key === 'scoreToWin' && Number(el['round-limit'].value) > 0);
     el['reset-setup'].disabled = starting || matchActive;
     updateMapPreview();
   }
@@ -1182,7 +1183,7 @@ for (const option of matchOptions) {
       setup.options[option.key] = value;
       saveSetup(setup);
     }
-    if (['mapSizeMode', 'mazeComplexity'].includes(option.key)) queueDraw();
+    if (['mapSizeMode', 'mazeComplexity', 'roundLimit'].includes(option.key)) queueDraw();
   });
 }
 for (const seat of ['A', 'B', 'C']) {

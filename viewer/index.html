@@ -76,6 +76,10 @@
             <input id="round-limit" form="match-form" type="number" min="0" step="1" value="0" required aria-describedby="round-limit-help">
             <small id="round-limit-help">0 为先到目标分，正整数为固定局数</small>
           </label>
+          <label class="shrink-setting">目标分
+            <input id="score-to-win" form="match-form" type="number" min="1" max="10" step="1" value="3" required aria-describedby="score-to-win-help">
+            <small id="score-to-win-help">总局数为 0 时生效</small>
+          </label>
           <label class="shrink-setting">地图大小
             <select id="map-size-mode" aria-describedby="map-size-preview">
               <option value="auto" selected>自动</option>

@@ -8,6 +8,7 @@ const controls = new Set(['arrows', 'esdf', 'mouse']);
 export const matchOptionDefinitions = [
   { id: 'map-size-mode', key: 'mapSizeMode', values: ['auto', 'manual'], initial: 'auto', label: '地图大小' },
   { id: 'simulation-rate', key: 'simulationRate', values: [25, 30, 60], initial: 25, label: '模拟频率' },
+  { id: 'score-to-win', key: 'scoreToWin', min: 1, max: 10, initial: 3, label: '目标分' },
   { id: 'round-limit', key: 'roundLimit', min: 0, initial: 0, label: '总局数' },
   { id: 'maze-cols', key: 'cols', min: 4, max: 16, initial: 12, label: '地图列数' },
   { id: 'maze-rows', key: 'rows', min: 4, max: 12, initial: 9, label: '地图行数' },
