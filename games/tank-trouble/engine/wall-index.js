@@ -7,6 +7,7 @@ const MARGIN = 0.001;
 const EPS = 1e-7;
 
 export function indexRoundWalls(walls, width, height, cell) {
+  if (indexes.has(walls)) return;
   for (const wall of walls) Object.freeze(wall);
   Object.freeze(walls);
   cacheCanonicalStaticArray(walls);

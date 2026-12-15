@@ -58,6 +58,7 @@ test('lazy checkpoints reconstruct exact state and input across seeks and round 
       const expected=frames[index];
       const actual=hydrated[roundIndexAtFrame(rounds,index)].frame(index);
       assert.deepEqual(actual.state,expected.state);
+      assert.equal(Object.isFrozen(actual.state.walls),true);
       assert.deepEqual(actual.events,expected.events??[]);
       const actions=expected.input&&Object.fromEntries(players.map(id=>{
         const {accepted,fallback}=expected.input[id];

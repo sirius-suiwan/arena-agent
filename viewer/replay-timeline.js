@@ -65,6 +65,8 @@ export function restoreReplayRound(game,players,{start,end,interval,checkpoints,
       };
       const forward=cached && cached.tick>=start+checkpoint && cached.tick<index;
       let {state,kills} = forward ? cached : checkpoints[block];
+      // IndexedDB structured cloning drops frozen status and WeakMap caches.
+      if (!forward) game.prepareReplayState?.(state);
       for (let tick=(forward?cached.tick-start:checkpoint)+1;tick<=local;tick++) {
         state=game.step(state,actionsAt(tick)).state;
         kills=countKills(kills,effects.get(tick)??EMPTY,state.teams);

@@ -177,7 +177,7 @@ function initRound({ seed, config, players }, profile) {
       [spawns[i],spawns[j]]=[spawns[j],spawns[i]];
     }
   }
-  indexRoundWalls(walls,width,height,CELL);
+  prepareRoundGeometry({walls,width,height});
   return {
     tick: 0, width, height, walls, config: c, rng: rng.value, nextBullet: 1, nextPickup: 1,nextMine:1,
     tanks: players.map((id,i) => ({ id, ...spawns[i], alive: true, cooldown: 0, weapon:null, shield:false,
@@ -217,6 +217,10 @@ function initWithZone(input,profile) {
     zoneDestination={...candidates[Math.floor(next(rng)*candidates.length)],initialX:x,initialY:y};
   }
   return {...state,zone,...(zoneDestination?{zoneDestination}:{}),tanks:state.tanks.map(t=>({...t,invulnerable:false}))};
+}
+
+export function prepareRoundGeometry({walls,width,height}) {
+  indexRoundWalls(walls,width,height,CELL);
 }
 
 export function roundTickLimit(config, tickRate) {

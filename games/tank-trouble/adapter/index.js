@@ -78,6 +78,7 @@ function makeClassic(tickRate,humanProtection=false) {
     validateAction,
     neutralAction() { return {throttle:0,turn:0,fire:false}; },
     step:classic.step,
+    prepareReplayState:classic.prepareRoundGeometry,
     validateTeams:classic.validateTeams,
     roundTickLimit:config=>classic.roundTickLimit(config,tickRate),
     matchTickLimit:config=>classic.matchTickLimit(config,tickRate)
