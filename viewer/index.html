@@ -195,6 +195,37 @@
     <p id="status" class="visually-hidden" role="status" aria-live="polite">等待开局，或打开已有的回放。</p>
     <p id="error" class="error" role="alert" hidden></p>
 
+    <section id="timeline-panel" class="timeline" aria-label="回放控制" hidden>
+      <div class="transport">
+        <button id="prev-round" type="button">上一局</button>
+        <form id="replay-round-form">
+          <label for="replay-round">跳到第</label>
+          <input id="replay-round" type="number" min="1" max="1" step="1" value="1" required aria-describedby="replay-round-count">
+          <span id="replay-round-count">局 / 共 1 局</span>
+          <button type="submit">跳转</button>
+        </form>
+        <button id="next-round" type="button">下一局</button>
+        <label for="replay-speed">倍速</label>
+        <select id="replay-speed">
+          <option value="0.25">0.25×</option>
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.5">1.5×</option>
+          <option value="2">2×</option>
+          <option value="4">4×</option>
+        </select>
+      </div>
+      <div class="timeline-heading">
+        <label for="timeline">本局进度</label>
+        <span id="replay-position"></span>
+      </div>
+      <input id="timeline" type="range" min="0" max="0" value="0">
+      <div class="transport">
+        <button id="prev" type="button">上一帧</button>
+        <button id="next" type="button">下一帧</button>
+      </div>
+    </section>
+
     <footer class="files" aria-label="回放文件">
       <button type="button" id="back-live" hidden>返回实时</button>
       <label class="file-label" title="本地读取 match.jsonl.gz，不上传文件">打开回放
@@ -227,18 +258,10 @@
             <label for="seat-name-H">H <input id="seat-name-H" type="text" maxlength="48" placeholder="自动命名" autocomplete="off" dir="auto"></label>
           </div>
         </section>
-        <div id="timeline-panel" class="timeline" hidden>
-          <label for="timeline">回放时间轴</label>
-          <input id="timeline" type="range" min="0" max="0" value="0" aria-label="按帧查找回放">
-          <div class="transport">
-            <button id="prev" type="button">上一帧</button>
-            <button id="next" type="button">下一帧</button>
-          </div>
-          <div id="kill-panel" class="kill-panel" hidden>
-            <p class="hint">击毁标记（点击跳到命中帧；回放用小圆圈自动标示致命子弹）</p>
-            <ol id="kill-markers" aria-label="回放中的击毁标记"></ol>
-            <p id="kill-status" class="hint" role="status" hidden></p>
-          </div>
+        <div id="kill-panel" class="kill-panel" hidden>
+          <p class="hint">击毁标记（点击跳到命中帧；回放用小圆圈自动标示致命子弹）</p>
+          <ol id="kill-markers" aria-label="回放中的击毁标记"></ol>
+          <p id="kill-status" class="hint" role="status" hidden></p>
         </div>
         <section aria-labelledby="events-title">
           <h2 id="events-title">对局事件 <span id="event-count">0 条</span></h2>

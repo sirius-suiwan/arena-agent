@@ -163,7 +163,16 @@ canvas#battle.pointer-control { cursor: crosshair; touch-action: none; }
 .stats label { margin-left: auto; }
 input[type=number] { width: 84px; margin-left: 3px; background: #fafafa; }
 .timeline { padding: 8px 0 3px; font-size: 12px; }
-.timeline input { display: block; width: 100%; margin: 8px 0; accent-color: #505050; }
+.timeline input[type="range"] { display: block; width: 100%; margin: 8px 0; accent-color: #505050; }
+.timeline .transport, #replay-round-form, .timeline-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.timeline-heading { justify-content: space-between; margin-top: 10px; }
+#replay-round { width: 6ch; }
+#replay-position { font-variant-numeric: tabular-nums; }
 .inspection section { margin-top: 9px; border-top: 1px solid #ccc; padding-top: 8px; }
 .inspection h2 { margin: 0; font-size: 13px; }
 .inspection h2 span { color: var(--muted); font: 12px ui-monospace, monospace; margin-left: 4px; }

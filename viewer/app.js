@@ -3,6 +3,7 @@ import { renderers } from './renderers.js';
 import { isPlayerColor } from './player-color.js';
 import { emptyKillTotals, countKills, rankStandings } from './score-data.js';
 import { indexLethalProjectiles, lethalProjectileRings } from './replay-highlight.js';
+import { indexReplayRounds, roundIndexAtFrame, replayFrameAtTick, playbackTickAt, setPlaybackSpeed } from './replay-navigation.js';
 import { matchMode, keyboardAction, keySeat, pointerAction, humanControls, humanHelp, pointerSeat, controlLabels } from './input.js';
 
 const byId = (id) => document.getElementById(id);
@@ -17,6 +18,7 @@ const el = Object.fromEntries([
   'startup-panel','startup-title','startup-count','startup-progress','startup-seats','startup-seconds','startup-cancel',
   'custom-seat-list', 'custom-seat-status', 'custom-start', 'open-leaderboard', 'leaderboard', 'leaderboard-status', 'leaderboard-rows',
   'seat-name-A', 'seat-name-B', 'seat-name-C', 'seat-name-D', 'seat-name-E', 'seat-name-F', 'seat-name-G', 'seat-name-H', 'seat-bot-A', 'seat-bot-B', 'seat-bot-C', 'bot-catalog-status',
+  'replay-round-form', 'replay-round', 'replay-round-count', 'prev-round', 'next-round', 'replay-speed', 'replay-position',
   'timeline', 'prev', 'next', 'event-count', 'event-hint', 'event-list', 'frame-actions',
 ].map((id) => [id, byId(id)]));
 
@@ -27,6 +29,7 @@ let selectedKill = null;
 let markerSource = null;
 let markerButtons = new Map();
 let frameIndex = 0;
+let replaySpeed = 1;
 let playback = null;
 let starting = false;
 let startAttempt = null;
@@ -565,7 +568,7 @@ function render() {
   el['human-help'].textContent = help || '';
   el.battle.classList.toggle('pointer-control', Boolean(pointerSeat(activeManifest())));
   el['back-live'].hidden = !replay;
-  el['timeline-panel'].hidden = !replay;
+  el['timeline-panel'].hidden = !replay || menuVisible;
   el.seed.disabled = starting || matchActive;
   if (menuVisible) {
     // Match setup is hidden during playback. Do not rebuild its preview or
@@ -583,13 +586,7 @@ function render() {
   const zoneText = zoneLabel(record?.state, match.manifest?.tickRate);
   el['arena-zone'].hidden = !zoneText;
   el['arena-zone'].textContent = zoneText;
-  if (replay) {
-    el.timeline.max = String(Math.max(0, match.frames.length - 1));
-    el.timeline.value = String(frameIndex);
-    el.timeline.setAttribute('aria-valuetext', `Tick ${record ? tickOf(record) : 0}`);
-    el.prev.disabled = frameIndex === 0;
-    el.next.disabled = frameIndex >= match.frames.length - 1;
-  }
+  if (replay && !menuVisible) renderReplayControls(replay);
   if (el.details.open) {
     el['frame-actions'].textContent = record?.actions
       ? JSON.stringify(record.actions, null, 2) : '本帧无选手动作。';
@@ -647,6 +644,40 @@ function liveStatus() {
   }
 }
 
+function renderReplayControls(match) {
+  const rounds = match.rounds;
+  const current = roundIndexAtFrame(rounds, frameIndex);
+  const { round, start, end } = rounds[current];
+  const roundInput = el['replay-round'];
+  const lastRound = rounds.at(-1).round;
+  roundInput.max = String(lastRound);
+  if (document.activeElement !== roundInput) roundInput.value = String(round);
+  setText(el['replay-round-count'], `局 / 共 ${lastRound} 局`);
+  el['prev-round'].disabled = current === 0;
+  el['next-round'].disabled = current === rounds.length - 1;
+  const firstTick = tickOf(match.frames[start]);
+  const localTick = tickOf(match.frames[frameIndex]) - firstTick;
+  const endTick = tickOf(match.frames[end]) - firstTick;
+  const rate = recordedTickRate(match.manifest.tickRate);
+  const time = tick => `${(tick / rate).toFixed(2)} 秒`;
+  const position = `${time(localTick)} / ${time(endTick)}`;
+  el.timeline.max = String(end - start);
+  el.timeline.value = String(frameIndex - start);
+  el.timeline.disabled = start === end;
+  el.timeline.setAttribute('aria-valuetext', `第 ${round} 局，${position}`);
+  setText(el['replay-position'], position);
+  el.prev.disabled = frameIndex === 0;
+  el.next.disabled = frameIndex >= match.frames.length - 1;
+}
+
+function jumpToRound(index) {
+  const round = replay?.rounds[index];
+  if (!round) return;
+  stopPlayback();
+  el['replay-round'].value = String(round.round);
+  seek(round.start);
+}
+
 function seek(index, killRow = null) {
   if (!replay) return;
   frameIndex = Math.max(0, Math.min(replay.frames.length - 1, index));
@@ -665,14 +696,12 @@ function play() {
   if (playback) return;
   if (frameIndex === replay.frames.length - 1) seek(0);
   selectedKill = null;
-  const startTick = tickOf(replay.frames[frameIndex]);
-  const tickRate = recordedTickRate(replay.manifest.tickRate);
-  playback = { request: 0, startMs: performance.now() };
+  playback = { request: 0, startMs: performance.now(), startTick: tickOf(replay.frames[frameIndex]),
+    rate: recordedTickRate(replay.manifest.tickRate), speed: replaySpeed };
   const nextFrame = (now) => {
     if (!playback || !replay) return;
-    const targetTick = startTick + (now - playback.startMs) * tickRate / 1000;
-    let index = frameIndex;
-    while (index + 1 < replay.frames.length && tickOf(replay.frames[index + 1]) <= targetTick) index++;
+    const targetTick = playbackTickAt(playback, now);
+    const index = replayFrameAtTick(replay.frames, targetTick, frameIndex);
     if (index !== frameIndex) seek(index);
     if (index + 1 === replay.frames.length) return stopPlayback();
     playback.request = requestAnimationFrame(nextFrame);
@@ -1422,6 +1451,8 @@ el['replay-file'].addEventListener('change', async () => {
   try {
     const candidate = await readReplay(file, () => importId === importSequence);
     if (!candidate || importId !== importSequence) return;
+    candidate.rounds = indexReplayRounds(candidate.frames);
+    el['replay-round'].value = String(candidate.rounds[0].round);
     candidate.lethalIndex = indexLethalProjectiles(candidate.frames);
     replay = candidate;
     selectedKill = null;
@@ -1457,9 +1488,29 @@ el['continue-match'].addEventListener('click', () => {
   menuVisible = false;
   queueDraw(true);
 });
+el['replay-round-form'].addEventListener('submit', event => {
+  event.preventDefault();
+  if (!replay) return;
+  const round = el['replay-round'].valueAsNumber;
+  jumpToRound(round - 1);
+});
+el['replay-round'].addEventListener('blur', () => queueDraw());
+el['prev-round'].addEventListener('click', () => {
+  if (replay) jumpToRound(roundIndexAtFrame(replay.rounds, frameIndex) - 1);
+});
+el['next-round'].addEventListener('click', () => {
+  if (replay) jumpToRound(roundIndexAtFrame(replay.rounds, frameIndex) + 1);
+});
+el['replay-speed'].addEventListener('change', () => {
+  replaySpeed = Number(el['replay-speed'].value);
+  if (playback) setPlaybackSpeed(playback, performance.now(), replaySpeed);
+});
+el.timeline.addEventListener('pointerdown', stopPlayback);
 el.timeline.addEventListener('input', () => {
+  if (!replay) return;
   stopPlayback();
-  seek(Number(el.timeline.value));
+  const round = replay.rounds[roundIndexAtFrame(replay.rounds, frameIndex)];
+  seek(round.start + Number(el.timeline.value));
 });
 el.prev.addEventListener('click', () => { stopPlayback(); seek(frameIndex - 1); });
 el.next.addEventListener('click', () => { stopPlayback(); seek(frameIndex + 1); });
