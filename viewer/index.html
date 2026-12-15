@@ -73,7 +73,8 @@
         <summary>对局设置</summary>
         <div class="zone-settings">
           <label class="shrink-setting">总局数
-            <input id="round-limit" form="match-form" type="number" min="0" max="20" step="1" value="0" required>
+            <input id="round-limit" form="match-form" type="number" min="0" step="1" value="0" required aria-describedby="round-limit-help">
+            <small id="round-limit-help">0 为先到目标分，正整数为固定局数</small>
           </label>
           <label class="shrink-setting">地图大小
             <select id="map-size-mode" aria-describedby="map-size-preview">

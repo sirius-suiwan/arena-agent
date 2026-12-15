@@ -14,7 +14,7 @@
     "shrinkAfterSeconds": {"type": "integer", "minimum": 0, "maximum": 120, "default": 40},
     "shrinkDurationSeconds": {"type": "integer", "minimum": 1, "maximum": 120, "default": 15},
     "classicSolo": {"type": "boolean", "default": false},
-    "roundLimit": {"type": "integer", "minimum": 0, "maximum": 20, "default": 0},
+    "roundLimit": {"type": "integer", "minimum": 0, "default": 0},
     "mazeComplexity": {"enum": ["open", "classic", "dense"], "default": "classic"},
     "friendlyFire": {"type": "boolean", "default": false},
     "humanProtectionSeats": {

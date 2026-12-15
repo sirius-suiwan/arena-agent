@@ -90,7 +90,7 @@ test('validates complete team assignments, enabled team count and round limit',(
     assert.throws(()=>series.init({...common,config:{teams}}),/assign every active seat/);
   }
   assert.throws(()=>series.init({...common,config:{teams:{A:'1',B:'1'}}}),/at least two distinct teams/);
-  for(const roundLimit of [-1,21,1.5,null,'2']) {
+  for(const roundLimit of [-1,Number.MAX_SAFE_INTEGER+1,1.5,null,'2']) {
     assert.throws(()=>series.init({...common,config:{roundLimit}}),/roundLimit/);
   }
 });
@@ -99,4 +99,18 @@ test('host tick bound uses the normalized round timeout plus settlement and brea
   assert.equal(series.matchTickLimit({roundLimit:3,maxTicks:100}),3*(100+180)+2*60);
   assert.equal(series.matchTickLimit({roundLimit:2,shrinkAfterSeconds:20,shrinkDurationSeconds:40}),2*(3900+180)+60);
   assert.equal(series.matchTickLimit({}),10800);
+  assert.ok(series.matchTickLimit({roundLimit:200,maxTicks:3600}) > 300_000);
+  assert.throws(()=>series.matchTickLimit({roundLimit:Number.MAX_SAFE_INTEGER}),/roundLimit/);
+});
+
+test('a fixed series can play beyond round 20 and finishes at the configured count',()=>{
+  let state=series.init({seed:7,config:{roundLimit:25,scoreToWin:1},players:['A','B']});
+  for(let round=1;round<=25;round++){
+    assert.equal(state.round,round);
+    const next=series.step(state,{winner:'B'});
+    if(round<25){
+      assert.equal(next.result,null);
+      state=nextRound(series,next.state).state;
+    }else assert.deepEqual(next.result,{winner:'B',reason:'round-limit',scores:{A:0,B:25}});
+  }
 });

@@ -41,3 +41,11 @@ test('setting storage restores valid choices and handles reset, malformed data a
     else delete globalThis.localStorage;
   }
 });
+
+test('fixed rounds beyond 20 survive lobby settings sanitization',()=>{
+  assert.equal(sanitizeSetup({options:{roundLimit:150}}).options.roundLimit,150);
+  assert.equal(sanitizeSetup({options:{roundLimit:0}}).options.roundLimit,0);
+  for(const roundLimit of [-1,1.5,Infinity,Number.MAX_SAFE_INTEGER+1]){
+    assert.equal(sanitizeSetup({options:{roundLimit}}).options.roundLimit,undefined);
+  }
+});

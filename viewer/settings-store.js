@@ -8,7 +8,7 @@ const controls = new Set(['arrows', 'esdf', 'mouse']);
 export const matchOptionDefinitions = [
   { id: 'map-size-mode', key: 'mapSizeMode', values: ['auto', 'manual'], initial: 'auto', label: '地图大小' },
   { id: 'simulation-rate', key: 'simulationRate', values: [25, 30, 60], initial: 25, label: '模拟频率' },
-  { id: 'round-limit', key: 'roundLimit', min: 0, max: 20, initial: 0, label: '总局数' },
+  { id: 'round-limit', key: 'roundLimit', min: 0, initial: 0, label: '总局数' },
   { id: 'maze-cols', key: 'cols', min: 4, max: 16, initial: 12, label: '地图列数' },
   { id: 'maze-rows', key: 'rows', min: 4, max: 12, initial: 9, label: '地图行数' },
   { id: 'maze-complexity', key: 'mazeComplexity', values: ['auto', 'open', 'classic', 'dense'], initial: 'auto', label: '迷宫复杂度' },
@@ -22,7 +22,7 @@ export const matchOptionDefinitions = [
 export function validOption(value, option) {
   if (option.values) return option.values.includes(value);
   if (typeof option.initial === 'boolean') return typeof value === 'boolean';
-  return Number.isInteger(value) && value >= option.min && value <= option.max;
+  return Number.isSafeInteger(value) && value >= option.min && (option.max == null || value <= option.max);
 }
 
 const record = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};

@@ -8,7 +8,7 @@ function seriesSettings(config) {
   if (!config || typeof config!=='object'||Array.isArray(config)) throw new Error('match config must be an object');
   const {scoreToWin=DEFAULT_SCORE,roundLimit=0,...roundConfig}=config;
   if (!Number.isInteger(scoreToWin)||scoreToWin<1||scoreToWin>10) throw new Error('scoreToWin must be 1–10');
-  if (!Number.isInteger(roundLimit)||roundLimit<0||roundLimit>20) throw new Error('roundLimit must be 0–20');
+  if (!Number.isSafeInteger(roundLimit)||roundLimit<0) throw new Error('roundLimit must be a nonnegative safe integer');
   return {scoreToWin,roundLimit,roundConfig};
 }
 
@@ -49,7 +49,9 @@ export function withClassicSeries(roundGame,{
       const max=roundGame.roundTickLimit?.(roundConfig)??roundConfig.maxTicks??3600;
       // A sole survivor can use the whole settlement period before scoring.
       // Only interrupted (non-final) rounds incur an intermission.
-      return roundLimit*(max+settlementTicks)+(roundLimit-1)*breakTicks;
+      const ticks=roundLimit*(max+settlementTicks)+(roundLimit-1)*breakTicks;
+      if (!Number.isSafeInteger(ticks)) throw new Error('roundLimit is too large for the match tick counter');
+      return ticks;
     },
     init({seed,config={},players}) {
       const {scoreToWin,roundLimit,roundConfig}=seriesSettings(config);
