@@ -1,3 +1,4 @@
+import {once} from 'node:events';
 import {createReadStream} from 'node:fs';
 import {mkdir,open,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -24,7 +25,10 @@ export async function recorder(directory,onRecord = () => {}) {
     async write(record) {
       const {type,manifest,result,state,...row} = record;
       const line = JSON.stringify({type,manifest,result,...row}) + '\n';
-      await new Promise((resolve,reject)=>gzip.write(line,error=>error?reject(error):resolve()));
+      if (gzip.destroyed) await done;
+      // Keep gzipped records ordered without waiting for the compression worker
+      // per tick. The writable high-water mark bounds outstanding work.
+      if (!gzip.write(line)) await once(gzip,'drain');
       if (type === 'start') await writeFile(join(directory,'manifest.json'),JSON.stringify(manifest,null,2)+'\n');
       if (type === 'end') {
         await close();

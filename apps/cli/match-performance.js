@@ -2,7 +2,7 @@ import {mkdir,rename,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createHistogram,monitorEventLoopDelay,performance} from 'node:perf_hooks';
 
-const phases=['tickIntervalMs','hintMs','observationMs','dispatchBudgetMs','preDispatchLatenessMs','botWaitMs',
+const phases=['tickIntervalMs','hintMs','observationMs','prepareDispatchMs','dispatchBudgetMs','preDispatchLatenessMs','botWaitMs',
   'validateActionsMs','stepMs','hashMs','scheduleWaitMs','recordAndPublishMs','publishDeadlineOverrunMs',
   'recordCompleteOverrunMs'];
 const knownFallbacks=new Set(['timeout','invalid_action','process_unavailable','process_exit','backpressure',
@@ -34,7 +34,7 @@ export function createMatchPerformance({matchId,game,rulesVersion,tickRate,mode,
   const at=performance.now(), cpu=process.cpuUsage(), elu=performance.eventLoopUtilization();
   const createdAt=new Date().toISOString();
   const histograms=Object.fromEntries(phases.map(phase=>[phase,newHistogram()]));
-  const counters={ticks:0,budgetFloorTicks:0,deadlineResyncs:0,timeoutTicks:0,multiSeatTimeoutTicks:0,maxTimeoutsPerTick:0};
+  const counters={ticks:0,budgetFloorTicks:0,deadlineResyncs:0,simOverrunTicks:0,timeoutTicks:0,multiSeatTimeoutTicks:0,maxTimeoutsPerTick:0};
   const loop=monitorEventLoopDelay({resolution:10});
   loop.enable();
   const startup={initMs:null,processSetupMs:null,gateMs:null,countdownMs:null,recordStartMs:null};
@@ -75,21 +75,21 @@ export function createMatchPerformance({matchId,game,rulesVersion,tickRate,mode,
       if(count>1) counters.multiSeatTimeoutTicks++;
       counters.maxTimeoutsPerTick=Math.max(counters.maxTimeoutsPerTick,count);
     },
-    action(id,latency,offset,budget,fallback) {
+    action(id,latency,offset,budget,fallback,elapsed=latency) {
       const seat=seats[id];
       seat.responses++;
       seat.consecutiveTimeouts=fallback==='timeout'?seat.consecutiveTimeouts+1:0;
       seat.longestConsecutiveTimeouts=Math.max(seat.longestConsecutiveTimeouts,seat.consecutiveTimeouts);
       add(seat.responseMs,latency);
       add(seat.dispatchOffsetMs,offset);
-      if(latency>budget) seat.overBudgetResponses++;
+      if(elapsed>budget) seat.overBudgetResponses++;
       if(fallback!==null) {
         seat.fallbacks++;
         const reason=knownFallbacks.has(fallback)?fallback:'other';
         seat.fallbackReasons[reason]=(seat.fallbackReasons[reason]??0)+1;
       } else {
         seat.accepted++;
-        if(latency>budget) seat.overBudgetAccepted++;
+        if(elapsed>budget) seat.overBudgetAccepted++;
       }
     },
     finish(outcome) {

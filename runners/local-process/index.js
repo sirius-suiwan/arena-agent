@@ -1,4 +1,5 @@
 import {spawn} from 'node:child_process';
+import {performance} from 'node:perf_hooks';
 
 const MAX = 64 * 1024;
 // Starting a process can involve interpreter/module initialization and
@@ -33,6 +34,7 @@ export class LocalBot {
 
   receive(chunk) {
     if (this.dead) return;
+    const receivedAt=performance.now();
     const lines = (this.buffer + chunk).split('\n');
     this.buffer = lines.pop();
     if (Buffer.byteLength(this.buffer) > MAX || lines.some(line => Buffer.byteLength(line) > MAX)) {
@@ -42,6 +44,7 @@ export class LocalBot {
     }
     for (const line of lines) {
       if (!this.pending) break;
+      if (receivedAt>this.pending.expires) { this.settle({error:'timeout'}); break; }
       let reply;
       try { reply = JSON.parse(line); } catch { this.settle({error:'invalid_json'}); continue; }
       const {type, tick} = this.pending;
@@ -51,25 +54,31 @@ export class LocalBot {
         this.settle({error:'protocol_mismatch'});
         continue;
       }
-      this.settle(type === 'action' ? {value:reply.action}
+      this.settle(type === 'action' ? Object.defineProperty({value:reply.action},'receivedAt',{value:receivedAt})
         : typeof reply.name === 'string' ? {value:null,name:reply.name} : {value:null});
     }
   }
 
   request(message, type, timeoutMs) {
+    return this.requestLine(JSON.stringify(message)+'\n',type,message.tick,performance.now()+timeoutMs);
+  }
+
+  requestLine(line,type,tick,expires) {
     if (this.dead) return Promise.resolve({error:'process_unavailable'});
     if (this.pending) throw new Error('bot already awaiting a reply');
-    const line = JSON.stringify(message) + '\n';
-    if (Buffer.byteLength(line) > MAX) return Promise.resolve({error:'observation_too_large'});
-    return new Promise(resolve => {
-      const timer = setTimeout(() => this.settle({error:'timeout'}), timeoutMs);
-      this.pending = {resolve,timer,type,tick:message.tick};
-      if (this.child.stdin.writableNeedDrain) {
-        this.settle({error:'backpressure'});
-      } else {
-        this.child.stdin.write(line);
-      }
+    if (Buffer.byteLength(line)>MAX) return Promise.resolve({error:'observation_too_large'});
+    if (performance.now()>=expires) return Promise.resolve({error:'timeout'});
+    return new Promise(resolve=>{
+      const timer=setTimeout(()=>this.settle({error:'timeout'}),Math.ceil(expires-performance.now()));
+      this.pending={resolve,timer,type,tick,expires};
+      if (this.child.stdin.writableNeedDrain) this.settle({error:'backpressure'});
+      else this.child.stdin.write(line);
     });
+  }
+
+  prepareAction(message) {
+    const line=JSON.stringify(message)+'\n';
+    return (budget,expires=performance.now()+budget)=>this.requestLine(line,'action',message.tick,expires);
   }
 
   async start(message,{signal}={}) {
@@ -88,7 +97,7 @@ export class LocalBot {
     }
   }
 
-  act(message, timeoutMs) { return this.request(message, 'action', timeoutMs); }
+  act(message, timeoutMs, expires) { return this.prepareAction(message)(timeoutMs,expires); }
 
   close() {
     this.fail('closed');

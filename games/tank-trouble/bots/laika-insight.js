@@ -185,26 +185,29 @@ function makeWallRecovery() {
 
 export function withLaikaInsight(seat) {
   const recovery=makeWallRecovery();
-  return {
-    start(message,options) { recovery.reset();return seat.start?.(message,options); },
-    async act(message,budget) {
-      const began=performance.now();
-      const {pickupForecast,shrinkDestination,...ordinaryMessage}=message;
-      // Reserve a small margin for the synchronous overlay. If a deadline is
-      // already too close, still give the base process its ordinary decision.
-      const hasBudget=Number.isFinite(budget)&&budget>2;
-      const response=await seat.act(ordinaryMessage,hasBudget?budget-1:budget);
-      if(!response||response.error||Number.isFinite(budget)&&performance.now()-began>=budget) {
+  function prepareAction(message) {
+    const {pickupForecast,shrinkDestination,...ordinaryMessage}=message;
+    const dispatch=seat.prepareAction?.(ordinaryMessage) ??
+      ((budget,expires)=>seat.act(ordinaryMessage,budget,expires));
+    return async (budget,expires=performance.now()+budget)=>{
+      const margin=Number.isFinite(budget)&&budget>2?1:0;
+      const response=await dispatch(budget-margin,expires-margin);
+      if (!response||response.error||performance.now()>=expires) {
         recovery.reset();
         return response;
       }
       const value=recovery.apply(message,response.value);
-      if(Number.isFinite(budget)&&performance.now()-began>=budget) {
+      if (performance.now()>=expires) {
         recovery.reset();
         return response;
       }
-      return value===response.value?response:{...response,value};
-    },
+      return value===response.value?response:{...response,value,receivedAt:performance.now()};
+    };
+  }
+  return {
+    start(message,options) { recovery.reset();return seat.start?.(message,options); },
+    prepareAction,
+    act(message,budget,expires) { return prepareAction(message)(budget,expires); },
     close() { return seat.close?.(); }
   };
 }

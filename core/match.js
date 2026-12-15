@@ -17,10 +17,11 @@ function accept(game,submission) {
   return {submitted:value ?? null,accepted,fallback};
 }
 
-export async function runMatch({game,seats,seed,mode='bots',config={},maxTicks=3600,timeoutMs=50,realtime=false,record,botVersions={},matchId,signal,playerNames={},humanControls,playerColors={},privilegedSeats=[],onSeatReady,beforeStart,diagnostics}) {
+export async function runMatch({game,seats,seed,mode='bots',config={},maxTicks=3600,timeoutMs=50,firstTurnTimeoutMs=Math.max(100,timeoutMs),realtime=false,record,botVersions={},matchId,signal,playerNames={},humanControls,playerColors={},privilegedSeats=[],onSeatReady,beforeStart,diagnostics}) {
   const players = playerIds(seats);
   if (!Number.isSafeInteger(seed) || !Number.isSafeInteger(maxTicks) || maxTicks < 1 ||
-      maxTicks > MAX_MATCH_TICKS || !Number.isFinite(timeoutMs) || timeoutMs < 1) throw new Error('invalid match limits');
+      maxTicks > MAX_MATCH_TICKS || !Number.isFinite(timeoutMs) || timeoutMs < 1 ||
+      !Number.isFinite(firstTurnTimeoutMs) || firstTurnTimeoutMs < timeoutMs) throw new Error('invalid match limits');
   if (!Array.isArray(privilegedSeats)||privilegedSeats.some(id=>!players.includes(id))) throw new Error('invalid privileged seats');
   const insightSet=new Set(privilegedSeats);
   const insight=players.filter(id=>insightSet.has(id));
@@ -28,6 +29,7 @@ export async function runMatch({game,seats,seed,mode='bots',config={},maxTicks=3
   const manifest = {
     format:MATCH_FORMAT, protocol:1, game:game.id, rulesVersion:game.version, tickRate:game.tickRate,
     mode, realtime, timeoutMs, seed, config, players, maxTicks, botVersions,
+    ...(realtime?{decisionTiming:'fixed',firstTurnTimeoutMs}:{}),
     ...(matchId?{matchId}:{}), ...(humanControls?{humanControls}:{}), ...(Object.keys(playerColors).length?{playerColors}:{}),
     ...(insight.length?{inputInsight:{seats:insight,timing:'concurrent',
       ...(capabilities?.length?{capabilities:[...capabilities]}:{})}}:{})
@@ -94,18 +96,23 @@ export async function runMatch({game,seats,seed,mode='bots',config={},maxTicks=3
         }
         return view;
       });
-      // Private hints depend only on the starting state, never another seat's
-      // input. Every seat is dispatched together with the same full budget.
-      const dispatchAt=realtime||diagnostics?performance.now():null;
-      const remainingAtDispatch=deadline-dispatchAt;
-      const budget=realtime?Math.max(1,Math.min(timeoutMs,remainingAtDispatch)):timeoutMs;
+      const builtAt=diagnostics&&performance.now();
+      const send=players.map((id,i)=>seats[id].prepareAction?.(messages[i]) ??
+        ((budget,expires)=>seats[id].act(messages[i],budget,expires)));
+      const dispatchAt=performance.now();
+      const deadlineAtDispatch=deadline;
+      // The match clock paces publication, never shortens a decision window.
+      const budget=realtime&&(tick===0||state.phase==='playing'&&state.roundTick===0)
+        ?firstTurnTimeoutMs:timeoutMs;
+      const expires=dispatchAt+budget;
       const timings=diagnostics?[]:null;
-      const submissions=await Promise.all(players.map((id,i)=>{
-        if(!timings) return seats[id].act(messages[i],budget);
-        const at=performance.now();
-        return Promise.resolve(seats[id].act(messages[i],budget)).then(response=>{
-          timings[i]=[performance.now()-at,at-dispatchAt];
-          return response;
+      const submissions=await Promise.all(send.map((act,i)=>{
+        const at=diagnostics&&performance.now();
+        return Promise.resolve(act(budget,expires)).then(response=>{
+          const finished=performance.now();
+          const arrival=response?.receivedAt??finished;
+          if(timings) timings[i]=[Math.max(0,arrival-at),at-dispatchAt,arrival-dispatchAt];
+          return !response?.error&&arrival>expires?{error:'timeout'}:response;
         });
       }));
       const actionsAt=diagnostics&&performance.now();
@@ -125,17 +132,21 @@ export async function runMatch({game,seats,seed,mode='bots',config={},maxTicks=3
       if (realtime) {
         const remaining = deadline - performance.now();
         if (remaining > 0) await delay(Math.ceil(remaining));
-        deadline += period;
+        if (remaining < -period) {
+          deadline=performance.now()+period;
+          diagnostics?.count('deadlineResyncs');
+        } else deadline+=period;
       }
       const recordAt=diagnostics&&performance.now();
       await record(frame);
       if(diagnostics) {
         const recordDone=performance.now();
         diagnostics.count('ticks');
-        if(realtime&&remainingAtDispatch<1) diagnostics.count('budgetFloorTicks');
+        if(realtime&&budget<=1) diagnostics.count('budgetFloorTicks');
+        if(realtime&&waitAt>targetDeadline) diagnostics.count('simOverrunTicks');
         for(const [key,value] of [
-          ['hintMs',observedAt-hintAt],['observationMs',dispatchAt-observedAt],['dispatchBudgetMs',budget],
-          ['preDispatchLatenessMs',realtime?Math.max(0,-remainingAtDispatch):0],['botWaitMs',actionsAt-dispatchAt],
+          ['hintMs',observedAt-hintAt],['observationMs',builtAt-observedAt],['prepareDispatchMs',dispatchAt-builtAt],['dispatchBudgetMs',budget],
+          ['preDispatchLatenessMs',realtime?Math.max(0,dispatchAt-deadlineAtDispatch):0],['botWaitMs',actionsAt-dispatchAt],
           ['validateActionsMs',stepAt-actionsAt],['stepMs',hashAt-stepAt],['hashMs',waitAt-hashAt],
           ['scheduleWaitMs',recordAt-waitAt],['recordAndPublishMs',recordDone-recordAt],
           ['publishDeadlineOverrunMs',realtime?Math.max(0,recordAt-targetDeadline):0],
@@ -143,10 +154,10 @@ export async function runMatch({game,seats,seed,mode='bots',config={},maxTicks=3
         ]) diagnostics.sample(key,value);
         let timeouts=0;
         for(const [i,id] of players.entries()) {
-          const [latency,offset]=timings[i];
+          const [latency,offset,elapsed]=timings[i];
           const {fallback}=input[id];
           if(fallback==='timeout') timeouts++;
-          diagnostics.action(id,latency,offset,budget,fallback);
+          diagnostics.action(id,latency,offset,budget,fallback,elapsed);
         }
         diagnostics.timeouts(timeouts);
       }
