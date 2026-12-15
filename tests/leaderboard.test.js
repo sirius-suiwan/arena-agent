@@ -45,3 +45,10 @@ test('only completed, unique registered FFA bots count; trusted events supply ki
     assert.equal(tracker.finish(result),null);
   }
 });
+
+test('matches using a benchmark-only bot never enter the leaderboard',()=>{
+  const tracker=createMatchStandings(new Map([['load-test',{benchmarkOnly:true}]]));
+  tracker.record({type:'start',manifest:{players:['A','B'],botVersions:{A:{id:'fox'},B:{id:'load-test'}}},
+    readiness:{A:'ready',B:'ready'}});
+  assert.equal(tracker.finish({reason:'round-limit',scores:{A:1,B:0}}),null);
+});

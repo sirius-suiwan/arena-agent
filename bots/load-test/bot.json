@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "protocol": 1,
+  "id": "load-test",
+  "name": "负载测试",
+  "color": "#7A8699",
+  "game": "tank-trouble",
+  "entry": "bot.js",
+  "benchmarkOnly": true,
+  "files": ["profile.js"]
+}

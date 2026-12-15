@@ -41,6 +41,7 @@ export async function loadBotRegistry(root,gameId) {
           throw new Error('expected schema:1, protocol:1, a valid id, game, name and .js/.mjs/.py entry');
         }
         if (Object.hasOwn(data,'color') && !isPlayerColor(data.color)) throw new Error('color must be #RRGGBB');
+        if (Object.hasOwn(data,'benchmarkOnly')&&typeof data.benchmarkOnly!=='boolean') throw new Error('benchmarkOnly must be boolean');
         const files=data.files===undefined?[]:data.files;
         if (!Array.isArray(files)||files.length>64||files.some(file=>!validFile(file)||file===data.entry)||
             new Set(files).size!==files.length) throw new Error('files must be a list of unique package-relative dependencies');
@@ -58,7 +59,7 @@ export async function loadBotRegistry(root,gameId) {
         const packageSha256=createHash('sha256').update(JSON.stringify([
           createHash('sha256').update(manifest).digest('hex'),parts
         ])).digest('hex');
-        bots.set(data.id,Object.freeze({id:data.id,name:data.name.trim(),...(data.color?{color:data.color.toLowerCase()}:{}),path,sha256:parts[0][1],packageSha256}));
+        bots.set(data.id,Object.freeze({id:data.id,name:data.name.trim(),...(data.benchmarkOnly?{benchmarkOnly:true}:{}),...(data.color?{color:data.color.toLowerCase()}:{}),path,sha256:parts[0][1],packageSha256}));
       } catch (error) {
         throw new Error('bots/'+item.name+'/'+name+': '+error.message,{cause:error});
       }

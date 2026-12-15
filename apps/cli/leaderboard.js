@@ -18,7 +18,7 @@ export function createMatchStandings(registry=new Map()) {
         kills=emptyKillTotals(manifest.players);
         const ids=manifest.players.map(seat=>manifest.botVersions?.[seat]?.id);
         eligible=manifest.players.length>=2 && new Set(ids).size===ids.length &&
-          ids.every(id=>typeof id==='string' && botId.test(id)) &&
+          ids.every(id=>typeof id==='string' && botId.test(id) && !registry.get(id)?.benchmarkOnly) &&
           manifest.players.every(seat=>event.readiness?.[seat]==='ready') &&
           !event.state?.teamScores;
       } else if(event.type==='tick') kills=countKills(kills,event.events,event.state?.teams);
